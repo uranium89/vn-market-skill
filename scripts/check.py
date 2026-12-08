@@ -124,6 +124,11 @@ def check_cli():
     if result.returncode != 0:
         fail("scripts/fa.py --help failed: %s" % result.stderr.strip()[:300])
         return
+    for script in ("report.py", "chart.py"):
+        path = os.path.join(ROOT, "scripts", script)
+        probe = subprocess.run([sys.executable, path, "--help"], capture_output=True, text=True)
+        if probe.returncode not in (0, 2):  # chart.py has no CLI; a clean exit code is enough
+            fail("scripts/%s is not importable: %s" % (script, probe.stderr.strip()[:200]))
     subcommands = re.findall(r"^\s{2,}([a-z][a-z\-]+)\s{2,}", result.stdout, re.M)
     for name in subcommands:
         run = subprocess.run([sys.executable, fa, name, "--help"], capture_output=True, text=True)

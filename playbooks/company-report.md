@@ -13,6 +13,16 @@ One call, one file, 20 to 40 seconds cold depending on the peer group size. It c
 
 If the reader wants a value investing view, run `playbooks/buffett-lens.md` on the same pack. It adds the moat, owner earnings, one dollar retained, predictability and inversion tests from `references/buffett-munger-checklist.md`. This playbook answers what happened and what it means; that one answers whether the business earns its place.
 
+Render the visual report next. It is the appendix the reader will actually look at.
+
+```bash
+python3 scripts/report.py /tmp/HPG.json --out HPG.html
+```
+
+The HTML is self contained: inline SVG, inline CSS, no JavaScript, no network, print friendly to A4. It draws the price and turnover, revenue and profit bars against margin and ROE lines, FCF against owner earnings, the peer valuation map, and the industry index, then lays out the Buffett test table, red flags, macro series, ownership, dividends, events and the endpoint appendix. Charts take their numbers from the same pack, so a chart cannot disagree with a table.
+
+Check the rendered file before sending it. `python3 -c "..."` is not needed. Open it, look at the axes, and confirm the first and last labels are real dates and the bars are not clipped. If a chart shows `Không có dữ liệu`, that is a data gap to report, not a rendering bug.
+
 Read the pack. `derived.signals` holds the verdict inputs as labelled rules: `fcf`, `capex`, `dividends`, `balance_sheet`, `dilution`, `promises`, `rate_sensitivity`, `fx_sensitivity`. Each label ships with the numbers behind it. Start from the label, then explain it, and say when the label is wrong for this company.
 
 Do not recompute what it already computed, and do not replace a pack number with a remembered one.

@@ -52,6 +52,19 @@ Ask your agent a question and it loads the skill:
 
 The agent routes to a playbook, runs the calls, and writes an answer where every number has a date and a source.
 
+## Chart report
+
+```bash
+python3 scripts/pack.py HPG --out /tmp/HPG.json
+python3 scripts/report.py /tmp/HPG.json --out HPG.html
+```
+
+One self contained HTML file, about 90 KB, no network and no JavaScript. Charts are hand written SVG from `scripts/chart.py`, so the skill stays dependency free and the output prints to A4.
+
+The page carries the header and six KPIs, price with turnover, revenue and profit bars against gross margin and ROE, free cash flow against owner earnings with capex intensity, a peer valuation map of P/E against ROE with the company highlighted, the industry index, the seven Buffett tests with their thresholds, the red flag list, Vietnam and world macro series as sparklines, the ten largest shareholders, dividends, events, insider trades, and the endpoint appendix.
+
+Numbers use Vietnamese conventions throughout, dot for thousands and comma for decimals, and every chart carries the unit in its caption.
+
 ## Value investing filter
 
 `playbooks/buffett-lens.md` runs a company through the criteria Buffett and Munger describe publicly, translated into fields FireAnt actually has. `references/buffett-munger-checklist.md` gives each test, its threshold, and what the data cannot settle.
@@ -127,6 +140,8 @@ references/               fireant-api, data-semantics, field-map, output-contrac
                           buffett-munger-checklist
 scripts/fa.py             the CLI, stdlib only
 scripts/pack.py           one company, every series a report needs, with derived metrics
+scripts/report.py         pack to self contained HTML, charts and tables
+scripts/chart.py          stdlib SVG line, bar, scatter and sparkline
 scripts/check.py          validates frontmatter, links, and every endpoint claim
 ```
 
@@ -145,7 +160,7 @@ Not investment advice. The skill produces dated, traceable analysis of public da
 ## Develop
 
 ```bash
-python3 -m unittest discover -s tests   # unit tests for the derived math, no network
+python3 -m unittest discover -s tests   # 68 unit tests for the maths and charts, no network
 python3 scripts/check.py                # frontmatter, links, endpoint claims, CLI shape
 python3 scripts/check.py --live         # unit and identity invariants against the live API
 ```

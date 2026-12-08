@@ -100,6 +100,14 @@ python3 scripts/pack.py VCB --out /tmp/VCB.json --full
 python3 scripts/pack.py HPG --refresh --out /tmp/HPG.json   # after a filing, bypass the cache
 ```
 
+Then render the visual report:
+
+```bash
+python3 scripts/report.py /tmp/HPG.json --out HPG.html
+```
+
+One self contained HTML file with SVG charts, no network and no JavaScript. It carries the price and turnover, revenue and profit against margins, free cash flow against owner earnings, a peer valuation map, the industry index, the Buffett test table with red flags, the macro series, ownership, dividends, events, and the data appendix.
+
 `derived.buffett` holds the moat, owner earnings, one dollar retained, predictability, red flag and margin of safety tests, each with its threshold. `--required-return` sets the discount rate for the no growth bound, default 0.12.
 
 Then read `derived.signals` first. It holds the rule based labels for free cash flow, capex profile, dividends, balance sheet, dilution, kept promises, rate shock, and FX drag, each with the numbers behind it. Start from the label, then explain it.

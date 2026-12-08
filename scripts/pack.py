@@ -166,10 +166,13 @@ CORE_FIELDS = [
 
 
 REFRESH = False  # set once from argv by main(); never mutated elsewhere
+ENDPOINTS = []   # recorded so the report can print its own provenance
 
 
 def get(path, params=None, max_age=0):
     """All network reads go through here so --refresh can bypass the disk cache."""
+    if path not in ENDPOINTS:
+        ENDPOINTS.append(path)
     return fa.api_get(path, params, max_age=0 if REFRESH else max_age)
 
 
@@ -557,6 +560,29 @@ def signals(years, summary, company_type):
     return out
 
 
+TEST_VI = {
+    "owner earnings positive on average": ("Lợi nhuận của chủ sở hữu bình quân dương", "> 0 đồng"),
+    "one dollar retained created one dollar of value": ("Mỗi đồng giữ lại tạo ra ít nhất một đồng giá trị", ">= 1,0x"),
+    "moat: returns and pricing power hold up": ("Lợi thế cạnh tranh: lợi suất và sức định giá bền", ">= 2 trên 4 điểm"),
+    "earnings are predictable enough to reason about ten years out": ("Lợi nhuận đủ dự đoán để nhìn 10 năm", ">= 3 trên 4 điểm"),
+    "balance sheet survives a bad year": ("Bảng cân đối chịu được một năm xấu", "nợ ròng/VCSH < 2x và lãi vay/EBIT >= 3x"),
+    "management met the profit plan it published": ("Ban lãnh đạo đạt kế hoạch lợi nhuận đã công bố", ">= 50% số năm, trên đúng cơ sở kế hoạch"),
+    "owner earnings yield beats the ten year government bond": ("Lợi suất trên vốn hoá cao hơn TPCP 10 năm", "> 0 điểm"),
+}
+
+FLAG_VI = {
+    "free cash flow was negative in three or more years": ("Dòng tiền tự do âm từ ba năm trở lên", "từ 3 năm âm"),
+    "interest cover below 3x": ("Khả năng trả lãi dưới 3 lần", "< 3 lần"),
+    "net debt above twice equity": ("Nợ ròng trên hai lần vốn chủ", "> 2 lần"),
+    "capital intensive business earning below 10 percent on capital": (
+        "Thâm dụng vốn nhưng lợi suất trên vốn dưới 10%", "ROIC < 10% và CAPEX > 10% doanh thu"),
+    "gross margin fell three years in a row": ("Biên gộp giảm ba năm liên tiếp", "xu hướng giảm"),
+    "profit plan missed in most years": ("Trượt kế hoạch lợi nhuận phần lớn số năm", "< 50% số năm"),
+    "revenue swings too much for a ten year forecast": ("Doanh thu dao động quá mạnh để dự báo 10 năm", "hệ số biến thiên > 0,35"),
+    "free cash flow changed sign three or more times": ("Dòng tiền tự do đổi dấu từ ba lần trở lên", ">= 3 lần"),
+}
+
+
 def buffett(years, summary, market_cap_vnd, bond_pct, required_return, company_type):
     """Tests drawn from the public Buffett and Munger criteria, each with its threshold.
 
@@ -761,6 +787,15 @@ def buffett(years, summary, market_cap_vnd, bond_pct, required_return, company_t
     out["red_flag_count"] = len(flags)
     out["red_flag_label"] = "clean" if len(flags) <= 1 else ("watch" if len(flags) <= 3 else "avoid")
 
+    for item in out["tests"]:
+        translation = TEST_VI.get(item["test"])
+        if translation:
+            item["vi"] = {"test": translation[0], "threshold": translation[1]}
+    for item in out["red_flags"]:
+        translation = FLAG_VI.get(item["flag"])
+        if translation:
+            item["vi"] = {"flag": translation[0], "threshold": translation[1]}
+
     computable = [item for item in out["tests"] if item["passed"] is not None]
     out["score"] = {
         "passed": sum(1 for item in computable if item["passed"] is True),
@@ -811,6 +846,10 @@ def price_block(symbol):
         "median_turnover_20d_vnd": round(statistics.median(turnover), 0) if turnover else None,
         "foreign_net_20d_vnd": round(sum(foreign), 0),
         "sessions": len(closes),
+        "series": [{"date": (row.get("date") or "")[:10],
+                    "close_vnd": round((row.get("priceClose") or 0) * (row.get("unit") or 1)),
+                    "turnover_vnd": row.get("totalValue")}
+                   for row in reversed(closes[:260])],
     }
 
 
@@ -1005,6 +1044,7 @@ def build(symbol, full=False, required_return=0.12):
     return {
         "symbol": sym,
         "generated_at": fa.now_local().isoformat(),
+        "endpoints": sorted(ENDPOINTS),
         "conventions": {
             "derived": "every derived field ending _pct is percent, everything else is VND or a multiple named _x",
             "financialValues": "raw API ratios such as ROE and GrossMargin are fractions (0.1672 is 16.72%)",

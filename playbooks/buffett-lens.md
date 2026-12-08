@@ -8,7 +8,10 @@ This is a filter, not a recommendation. It ends with a verdict and the reason, n
 
 ```bash
 python3 scripts/pack.py HPG --out /tmp/HPG.json
+python3 scripts/report.py /tmp/HPG.json --out HPG.html
 ```
+
+The HTML puts the seven tests, the red flags, the peer valuation map and the owner earnings charts on one page. Use it as the annex to the written verdict.
 
 Read `company`, `profile_note`, `segments` if present, and `indicators`. Then write three sentences, in the reader's language:
 

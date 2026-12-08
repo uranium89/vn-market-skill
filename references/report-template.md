@@ -120,6 +120,16 @@ Ba mốc gần nhất từ `pack.events`: ngày, loại, nội dung.
 
 Mỗi câu trả lời `Không đủ dữ liệu` một dòng, kèm nguồn hoặc trường cần bổ sung và lệnh sẽ chạy khi có.
 
+## Bản trình bày trực quan
+
+Sinh kèm một tệp HTML tự chứa từ cùng bộ dữ liệu:
+
+```bash
+python3 scripts/report.py /tmp/HPG.json --out HPG.html
+```
+
+Tệp này chứa biểu đồ giá, doanh thu và lợi nhuận, dòng tiền, bản đồ định giá ngành, chỉ số ngành, bảng kiểm tra Buffett, vĩ mô, sở hữu và phụ lục endpoint. Gửi kèm báo cáo viết tay, không thay thế phần diễn giải.
+
 ## Phụ lục
 
 Endpoint đã dùng, `fetched_at`, và mọi phép tính tự làm kèm công thức. Không có phụ lục thì báo cáo không kiểm chứng được.
