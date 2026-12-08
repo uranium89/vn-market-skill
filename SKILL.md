@@ -1,6 +1,7 @@
 ---
 name: vn-market
-description: Vietnam market data and equity research through the FireAnt API. Use when a task needs Vietnamese stock prices, financials, valuation ratios, shareholder structure, sector rotation, foreign flows, or Vietnam macro series (CPI, GDP, rates, PMI, credit, trade). Triggers on tickers like VCB, HPG, FPT, VNM, on VNINDEX or HNX/UPCOM, and on questions about the Vietnamese market, a listed company, or Vietnam macro. Also use for screening the 1,500 listed tickers, for the eleven question company report, for value investing checks on moat, owner earnings, the one dollar retained test, margin of safety, and inversion, and for Vietnamese requests such as bao cao doanh nghiep, phan tich co phieu, vi mo Viet Nam, lai suat, ty gia, co tuc, dinh gia, loi the canh tranh, gia tri noi tai.
+version: 1.4.0
+description: Vietnam market data and equity research through the FireAnt API. Use when a task needs Vietnamese stock prices, financials, valuation ratios, shareholder structure, sector rotation, foreign flows, or Vietnam macro series (CPI, GDP, rates, PMI, credit, trade). Triggers on tickers like VCB, HPG, FPT, VNM, on VNINDEX or HNX/UPCOM, and on questions about the Vietnamese market, a listed company, or Vietnam macro. Also use for screening the 1,500 listed tickers, for the eleven question company report, for the HTML chart report, for value investing checks on moat, owner earnings, the one dollar retained test, margin of safety, and inversion, and for Vietnamese requests such as bao cao doanh nghiep, bao cao bieu do, phan tich co phieu, vi mo Viet Nam, lai suat, ty gia, co tuc, dinh gia, loi the canh tranh, gia tri noi tai.
 ---
 
 # vn-market

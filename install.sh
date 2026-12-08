@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NAME="vn-market"  # must match the name field in SKILL.md
 MODE="link"
 TARGETS=()
+VERSION="$(sed -n 's/^version: *//p' "$ROOT/SKILL.md" | head -1)"
 
 usage() {
   cat <<'EOF'
@@ -59,7 +60,7 @@ for base in "${TARGETS[@]}"; do
 done
 
 if python3 "$ROOT/scripts/check.py"; then
-  echo "skill checks passed"
+  echo "vn-market $VERSION installed, skill checks passed"
 else
   echo "skill checks failed, see above" >&2
   exit 1

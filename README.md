@@ -1,5 +1,7 @@
 # vn-market
 
+An agent skill for Vietnam market research on the FireAnt public API. Version 1.4.0.
+
 An agent skill for Vietnam market research on the FireAnt public API. Prices, financials, ratios, ownership, sectors, macro series, and events, behind one CLI and a set of playbooks that keep the analysis honest.
 
 Works with Claude Code, OpenCode, Codex, and any agent that can read a `SKILL.md` and run a shell command.
@@ -32,7 +34,17 @@ Or place it by hand, symlink or copy, into one of:
 | Claude Code | `~/.claude/skills/vn-market` |
 | OpenCode | `~/.config/opencode/skills/vn-market` |
 | Either, per project | `.claude/skills/vn-market` or `.opencode/skills/vn-market` |
-| Codex, Cursor, others | point your `AGENTS.md` at `vn-market/SKILL.md` |
+| Codex | `~/.codex/skills/vn-market` |
+| Cursor, others | point your `AGENTS.md` at `vn-market/SKILL.md` |
+
+Codex reads `$CODEX_HOME/skills/<name>`. Its `workspace-write` sandbox blocks network by default, and the API needs it. Add to `~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
+The CLI caches the token under `~/.cache/vn-market`, which sits outside a Codex workspace. If that write is blocked, set `VN_MARKET_CACHE` to a path inside the workspace.
 
 `./install.sh --copy` copies instead of linking. `./install.sh --dir /some/skills` targets a specific root. Re-running is safe.
 

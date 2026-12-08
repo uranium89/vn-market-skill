@@ -62,6 +62,24 @@ def markdown_files():
                 yield os.path.join(base, name)
 
 
+def check_version(block):
+    match = re.search(r"^version:\s*(\d+\.\d+\.\d+)\s*$", block, re.M)
+    if not match:
+        fail("SKILL.md: frontmatter needs version: X.Y.Z")
+        return
+    version = match.group(1)
+    changelog = os.path.join(ROOT, "CHANGELOG.md")
+    if not os.path.exists(changelog):
+        fail("CHANGELOG.md is missing")
+        return
+    with open(changelog) as fh:
+        first = re.search(r"^## \[?(\d+\.\d+\.\d+)\]?", fh.read(), re.M)
+    if not first:
+        fail("CHANGELOG.md has no version heading")
+    elif first.group(1) != version:
+        fail("CHANGELOG.md top entry is %s but SKILL.md says %s" % (first.group(1), version))
+
+
 def check_frontmatter():
     path = os.path.join(ROOT, "SKILL.md")
     with open(path) as fh:
@@ -77,8 +95,7 @@ def check_frontmatter():
     for field in ("name", "description"):
         if not re.search(r"^%s:\s*\S" % field, block, re.M):
             fail("SKILL.md: frontmatter needs a non empty %r" % field)
-    if ":" in block.split("description:", 1)[-1][:200] and "description:" in block:
-        pass
+    check_version(block)
     return text
 
 
