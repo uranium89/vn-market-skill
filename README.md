@@ -1,0 +1,119 @@
+# vn-market
+
+An agent skill for Vietnam market research on the FireAnt public API. Prices, financials, ratios, ownership, sectors, macro series, and events, behind one CLI and a set of playbooks that keep the analysis honest.
+
+Works with Claude Code, OpenCode, Codex, and any agent that can read a `SKILL.md` and run a shell command.
+
+## Why
+
+An LLM asked about a Vietnamese stock will produce a plausible P/E from memory. The P/E is wrong, the price is stale, and the units are a guess. This skill removes the guess: every number in an answer must come from a command that ran, with the date and endpoint attached.
+
+```
+fa price VCB --from 2026-12-01 --to 2026-12-07 --vnd --change
+{"source": "fireant", "endpoints": ["/symbols/VCB/historical-quotes"],
+ "fetched_at": "2026-12-08T08:14:49+07:00",
+ "units": {"price": "VND (already multiplied)", "totalValue": "VND"},
+ "count": 2,
+ "data": [{"date": "2026-12-07T00:00:00", "priceClose": 49650.0, "changePercent": -0.3, ...}]}
+```
+
+## Install
+
+```bash
+git clone https://github.com/uranium89/vn-market-skill.git
+cd vn-market-skill
+./install.sh                 # links into every agent directory it finds
+```
+
+Or place it by hand, symlink or copy, into one of:
+
+| Agent | Directory |
+|---|---|
+| Claude Code | `~/.claude/skills/vn-market` |
+| OpenCode | `~/.config/opencode/skills/vn-market` |
+| Either, per project | `.claude/skills/vn-market` or `.opencode/skills/vn-market` |
+| Codex, Cursor, others | point your `AGENTS.md` at `vn-market/SKILL.md` |
+
+`./install.sh --copy` copies instead of linking. `./install.sh --dir /some/skills` targets a specific root. Re-running is safe.
+
+Requires Python 3.8 or newer. No packages, no API key. The first call authenticates anonymously and caches a token at `~/.cache/vn-market/token.json`.
+
+## Use
+
+Ask your agent a question and it loads the skill:
+
+> What did the Vietnamese market do today, and which sectors led?
+
+> Is HPG cheap against its peers, and what would change that view?
+
+> Screen HSX for profitable companies under 12x earnings and tell me which three survive a closer look.
+
+> What does the macro calendar look like for the next month, and which sectors does it hit?
+
+The agent routes to a playbook, runs the calls, and writes an answer where every number has a date and a source.
+
+## Commands
+
+```bash
+fa auth                                  # token status
+fa search vietcombank                    # name to ticker
+fa symbol VCB                            # exchange, type, ICB codes
+fa price VCB --from -90d --vnd --change  # OHLCV with percent moves
+fa valuation VCB                         # market cap, 52 week, model prices
+fa financials VCB --period Y --count 5   # ~300 fields per period
+fa statement VCB --statement IS          # headline income lines
+fa indicators VCB --group "định giá"     # 20 ratios with industry values
+fa holders VCB; fa insiders VCB; fa officers VCB; fa events VCB
+fa dividends VCB; fa news VCB; fa subsidiaries VCB
+fa movers --top gainers --exchange HSX   # tickers only, price them yourself
+fa contributors --index VNINDEX          # index points per name
+fa sectors --stats --change --sort change --desc
+fa sector 8350 --history --from -90d --change
+fa sector 8350 --rrg --from -90d         # relative rotation
+fa macro sources; fa macro series --search cpi
+fa macro data --uid <uid> --from -24m
+fa macro events --from -30d --scope vietnam --exposure high
+fa reports --from -30d --symbol VCB
+fa portfolio positions.csv               # value and weight a holdings file
+fa screen --exchange HSX --where 'P/E>0,P/E<20,ROE>15' --sort ROE --desc
+fa get /any/documented/path --query k=v  # raw passthrough
+```
+
+Every command prints `source`, `endpoints`, `fetched_at`, `units`, `count`, `data`. Use `--select a,b` to trim, `--pretty` to indent, `--max-age 300` to reuse a recent response.
+
+## What is inside
+
+```
+SKILL.md                  router: one rule, task routing, command list, traps
+playbooks/                market-pulse, company-brief, screen-for-ideas,
+                          valuation-check, sector-rotation, macro-brief,
+                          portfolio-review
+principles/               evidence-or-silence, point-in-time, unit-discipline,
+                          like-for-like, claim-labels, downside-first
+references/               fireant-api, data-semantics, field-map, output-contract
+scripts/fa.py             the CLI, stdlib only
+scripts/check.py          validates frontmatter, links, and every endpoint claim
+```
+
+The playbooks are the product. Each one names the calls, the order, the checks that stop a wrong answer, and the shape of the output. The principles are short because each one changes a decision.
+
+## Data
+
+The FireAnt API at `https://api.fireant.vn`, Swagger at `/swagger/docs/v1`, 607 documented paths. This skill uses the subset readable with an anonymous token: symbols, quotes, fundamentals, financials, ownership, industries, macro, posts, reports, bonds.
+
+Verified in December 2026 against the live API. `scripts/check.py` re-verifies every endpoint named in the docs and fails when one disappears.
+
+Prices are as of the last completed session. Market structure rules such as price limits and tick sizes are not in the payload and are labelled as outside knowledge in the docs.
+
+Not investment advice. The skill produces dated, traceable analysis of public data. It does not tell anyone what to buy.
+
+## Develop
+
+```bash
+python3 scripts/check.py      # 0 errors or the docs drifted from reality
+python3 scripts/fa.py --help
+```
+
+Two code systems live in the API and both are needed: `industryCode` such as `8350` for `/industries/*` and `icbCode` such as `30101010` for `/icb/*`. Passing one to the other returns an empty list, not an error.
+
+MIT licensed.
