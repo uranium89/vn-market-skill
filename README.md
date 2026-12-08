@@ -52,6 +52,23 @@ Ask your agent a question and it loads the skill:
 
 The agent routes to a playbook, runs the calls, and writes an answer where every number has a date and a source.
 
+## Value investing filter
+
+`playbooks/buffett-lens.md` runs a company through the criteria Buffett and Munger describe publicly, translated into fields FireAnt actually has. `references/buffett-munger-checklist.md` gives each test, its threshold, and what the data cannot settle.
+
+`pack.py` computes them in `derived.buffett`:
+
+- **Moat**, from median ROIC and ROE, gross margin against the ICB sector, and margin stability.
+- **Owner earnings**, operating cash flow minus maintenance capex, where maintenance is the smaller of capex and depreciation.
+- **The one dollar test**, market value created per dollar of earnings retained, which is immune to bonus shares.
+- **Predictability**, from revenue and profit dispersion, margin stability, and free cash flow sign changes.
+- **Red flags**, the inversion list, with the number behind each one.
+- **Margin of safety**, owner earnings yield against the ten year government bond, and a no growth value bound.
+
+Holding it against real companies is the point. For HPG the one dollar test reads 0.78x over 2020 to 2025, meaning 83.9 trillion VND retained produced 65.3 trillion of market value, while FPT reads 5.21x over the same window.
+
+The playbook ends in one of four verdicts: passes the filter, right business at the wrong price, too hard, or fails. It never produces a price target.
+
 ## The eleven-question company report
 
 `playbooks/company-report.md` turns one company into a report that answers eleven fixed questions: world macro fit, Vietnam macro fit, position against global and domestic peers, defensibility of a leading product, capital intensity, free cash flow quality, dividends, leadership conduct, and rate and FX sensitivity.
@@ -101,12 +118,13 @@ Every command prints `source`, `endpoints`, `fetched_at`, `units`, `count`, `dat
 ```
 SKILL.md                  router: one rule, task routing, command list, traps
 playbooks/                market-pulse, company-brief, company-report (11 questions),
-                          screen-for-ideas, valuation-check, sector-rotation,
-                          macro-brief, portfolio-review
+                          buffett-lens, screen-for-ideas, valuation-check,
+                          sector-rotation, macro-brief, portfolio-review
 principles/               evidence-or-silence, point-in-time, unit-discipline,
                           like-for-like, claim-labels, downside-first
 references/               fireant-api, data-semantics, field-map, output-contract,
-                          report-template, industry-macro-map, vietnamese-terms
+                          report-template, industry-macro-map, vietnamese-terms,
+                          buffett-munger-checklist
 scripts/fa.py             the CLI, stdlib only
 scripts/pack.py           one company, every series a report needs, with derived metrics
 scripts/check.py          validates frontmatter, links, and every endpoint claim

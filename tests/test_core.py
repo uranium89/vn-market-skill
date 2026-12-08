@@ -119,6 +119,7 @@ class TestYearSeries(unittest.TestCase):
 def year(y, revenue, profit, capex, cfo, fcf, shares, plan, equity, debt, cash, asset):
     return {
         "year": y,
+        "profit_before_tax": profit * 1.25,
         "revenue": revenue, "gross_profit": revenue * 0.2, "operating_profit": profit * 1.2,
         "net_profit": profit, "parent_profit": profit, "ebit": profit * 1.3, "ebitda": None,
         "total_asset": asset, "equity": equity, "gross_debt": debt, "interest_bearing_debt": debt,
@@ -134,6 +135,12 @@ def year(y, revenue, profit, capex, cfo, fcf, shares, plan, equity, debt, cash, 
         "equity_to_asset_pct": 50.0, "customer_loan": None, "customer_deposit": None,
         "nim_pct": None, "cir_pct": None, "npl_pct": None, "car_pct": None, "ldr_pct": None,
         "values": {"ShortTermInterestBearingDebt": debt * 0.5, "LongTermInterestBearingDebt": debt * 0.5},
+        "owner_earnings": (cfo - min(capex, capex * 0.5)) if cfo is not None else None,
+        "owner_earnings_margin_pct": None,
+        "market_cap_at_period_end": asset * 2,
+        "roic_pct": 12.0,
+        "gross_margin_sector_pct": 18.0,
+        "sector_roe_pct": 11.0,
     }
 
 
@@ -154,7 +161,15 @@ class TestSummarise(unittest.TestCase):
     def test_plan_comparison(self):
         summary = pack.summarise(self.years)
         self.assertEqual(summary["plan_years"], 3)
-        self.assertAlmostEqual(summary["plan_hit_rate_pct"], 66.7, places=1)
+        self.assertAlmostEqual(summary["plan_hit_rate_pat_pct"], 66.7, places=1)
+        self.assertAlmostEqual(summary["plan_hit_rate_pbt_pct"], 66.7, places=1)
+
+    def test_plan_basis_is_ambiguous_when_no_basis_matches(self):
+        summary = pack.summarise(self.years)
+        self.assertEqual(summary["plan_basis"], "ambiguous")
+        for pair in summary["plan_vs_actual"]:
+            self.assertIn("delta_pat_pct", pair)
+            self.assertIn("delta_pbt_pct", pair)
 
     def test_dilution(self):
         summary = pack.summarise(self.years)
@@ -215,7 +230,7 @@ class TestSignals(unittest.TestCase):
         self.assertEqual(out["fcf"]["label"], "stable_positive")
         self.assertEqual(out["capex"]["label"], "moderate")
         self.assertEqual(out["balance_sheet"]["label"], "net_cash")
-        self.assertEqual(out["dilution"]["label"], "grew_faster_than_dilution")
+        self.assertEqual(out["dilution"]["label"], "share_count_grew")
         self.assertEqual(out["promises"]["label"], "plans_roughly_met")
 
     def test_thresholds(self):
@@ -260,6 +275,123 @@ class TestSignals(unittest.TestCase):
             row["stock_dividend"] = 0
         none = pack.signals(rows, self.base_summary(), "General")
         self.assertEqual(none["dividends"]["label"], "none")
+
+
+class TestBuffett(unittest.TestCase):
+    def rows(self, **overrides):
+        base = [year(y, 1000, 100, 40, 160, 120, 100, 90, 500, 100, 50, 1000)
+                for y in (2020, 2021, 2022, 2023, 2024, 2025)]
+        for row in base:
+            row.update(overrides.get("row", {}))
+        return base
+
+    def summary(self, rows, **overrides):
+        summary = pack.summarise(rows)
+        summary.update(overrides)
+        return summary
+
+    def build(self, rows, summary=None, market_cap=1000.0, bond=4.0, required=0.12):
+        return pack.buffett(rows, summary or self.summary(rows), market_cap, bond, required, "General")
+
+    def test_owner_earnings_uses_maintenance_capex(self):
+        rows = self.rows()
+        block = self.build(rows)
+        # cfo 160, capex 40, depreciation 20 -> maintenance 20 -> owner earnings 140
+        self.assertEqual(block["owner_earnings"]["per_year"][-1]["owner_earnings"], 140)
+        self.assertEqual(block["owner_earnings"]["average_3y_vnd"], 140)
+
+    def test_one_dollar_test(self):
+        rows = self.rows()
+        for index, row in enumerate(rows):
+            row["market_cap_at_period_end"] = 1000 + index * 100  # 1000 -> 1500
+        block = self.build(rows)
+        detail = block["one_dollar_test"]
+        # retained = 6 x 100 profit, no cash dividends = 600, value created 500
+        self.assertEqual(detail["retained_vnd"], 600)
+        self.assertEqual(detail["market_value_change_vnd"], 500)
+        self.assertEqual(detail["label"], "fails")
+        self.assertLess(detail["value_per_dollar_retained"], 1)
+
+    def test_one_dollar_test_not_applicable_without_retained_earnings(self):
+        rows = self.rows()
+        for row in rows:
+            row["cash_dividend"] = 100000  # pays out more than it earns
+        block = self.build(rows)
+        self.assertEqual(block["one_dollar_test"]["label"], "not_applicable")
+
+    def test_moat_score(self):
+        rows = self.rows()
+        for row in rows:
+            row["roic_pct"] = 20.0
+            row["roe_pct"] = 22.0
+            row["gross_margin_pct"] = 30.0
+            row["gross_margin_sector_pct"] = 25.0
+        summary = self.summary(rows, gross_margin_stdev_pct=1.5)
+        block = self.build(rows, summary)
+        self.assertEqual(block["moat"]["score"], 4)
+        self.assertEqual(block["moat"]["label"], "durable")
+
+    def test_moat_none_when_returns_lag(self):
+        rows = self.rows()
+        for row in rows:
+            row["roic_pct"] = 5.0
+            row["roe_pct"] = 6.0
+            row["gross_margin_pct"] = 10.0
+            row["gross_margin_sector_pct"] = 20.0
+        summary = self.summary(rows, gross_margin_stdev_pct=6.0)
+        block = self.build(rows, summary)
+        self.assertEqual(block["moat"]["score"], 0)
+        self.assertEqual(block["moat"]["label"], "none")
+
+    def test_predictability(self):
+        rows = self.rows()
+        summary = self.summary(rows, fcf_sign_changes=0, gross_margin_stdev_pct=1.0)
+        block = self.build(rows, summary)
+        self.assertEqual(block["predictability"]["label"], "predictable")
+
+    def test_red_flags(self):
+        rows = self.rows()
+        for row in rows:
+            row["interest_coverage_x"] = 1.5
+            row["net_debt_to_equity_x"] = 3.0
+        summary = self.summary(rows, fcf_years_positive=1, fcf_years_total=5, fcf_sign_changes=3)
+        block = self.build(rows, summary)
+        names = [flag["flag"] for flag in block["red_flags"]]
+        self.assertTrue(any("interest cover" in name for name in names))
+        self.assertTrue(any("net debt" in name for name in names))
+        self.assertEqual(block["red_flag_label"], "avoid")
+
+    def test_checklist_marks_ambiguous_plan_as_unknown(self):
+        rows = self.rows()
+        summary = self.summary(rows, plan_basis="ambiguous", plan_years=5, plan_hit_rate_pct=20.0)
+        block = self.build(rows, summary)
+        plan = next(item for item in block["tests"] if "profit plan" in item["test"])
+        self.assertEqual(plan["passed"], "unknown")
+
+    def test_score_counts_only_computable_tests(self):
+        rows = self.rows()
+        summary = self.summary(rows, plan_basis="ambiguous")
+        block = self.build(rows, summary)
+        self.assertLessEqual(block["score"]["computable"], block["score"]["total_tests"])
+        self.assertLessEqual(block["score"]["passed"], block["score"]["computable"])
+
+    def test_valuation_bounds(self):
+        rows = self.rows()
+        block = self.build(rows, market_cap=10000.0, bond=4.0, required=0.10)
+        valuation = block["valuation"]
+        # 140 owner earnings at a 10% required return is 1400 of no growth value
+        self.assertAlmostEqual(valuation["no_growth_value_vnd"], 1400, places=0)
+        self.assertAlmostEqual(valuation["price_above_no_growth_value_pct"], 614.3, places=1)
+
+    def test_bank_gets_bank_specific_tests(self):
+        rows = self.rows()
+        for row in rows:
+            row["nim_pct"] = 3.0
+            row["npl_pct"] = 1.0
+            row["equity_to_asset_pct"] = 9.0
+        block = pack.buffett(rows, self.summary(rows, plan_basis="ambiguous"), 1000.0, 4.0, 0.12, "Bank")
+        balance = next(item for item in block["tests"] if "balance sheet" in item["test"])
+        self.assertTrue(balance["passed"])
 
 
 class TestFieldSet(unittest.TestCase):

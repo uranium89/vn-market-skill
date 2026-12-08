@@ -11,6 +11,8 @@ python3 scripts/pack.py HPG --refresh --out /tmp/HPG.json   # right after a fili
 
 One call, one file, 20 to 40 seconds cold depending on the peer group size. It carries the company row, profile, valuation, one year of price with 52 week position and turnover, six years of annual financials, eight quarters, the 20 indicator ratios, the balance sheet and income summary, ownership, dividends, the two year event timeline, industry stats, the ICB level 4 peer table, and the macro series mapped to the industry. `derived` already contains the arithmetic: capex intensity, free cash flow stability, dilution, plan versus actual profit, interest coverage, and for banks the loan, deposit, NIM, CIR, NPL, and CAR path.
 
+If the reader wants a value investing view, run `playbooks/buffett-lens.md` on the same pack. It adds the moat, owner earnings, one dollar retained, predictability and inversion tests from `references/buffett-munger-checklist.md`. This playbook answers what happened and what it means; that one answers whether the business earns its place.
+
 Read the pack. `derived.signals` holds the verdict inputs as labelled rules: `fcf`, `capex`, `dividends`, `balance_sheet`, `dilution`, `promises`, `rate_sensitivity`, `fx_sensitivity`. Each label ships with the numbers behind it. Start from the label, then explain it, and say when the label is wrong for this company.
 
 Do not recompute what it already computed, and do not replace a pack number with a remembered one.
@@ -82,7 +84,7 @@ Trap: a peer median P/E that includes negative earnings names is distorted. Say 
 
 **There is no product level data in this source.** You cannot verify "top 1" or "hard to replace" from FireAnt. You can assemble four proxies and say what they suggest.
 
-1. **Pricing power**: gross margin level and `gross_margin_stdev_pct` over six years. A stable margin through an input cost shock is evidence of pass through.
+1. **Pricing power**: gross margin level and `gross_margin_stdev_pct` over six years, and `derived.buffett.moat` which scores margin stability against the ICB sector. A stable margin above the sector through an input cost shock is evidence of pass through.
 2. **Returns above the sector**: `ROIC`, `ROCE`, and ROE against `SectorROE` and the peer median, sustained for three years.
 3. **Share**: `revenue_share_of_icb_sector_pct` and `profit_share_of_icb_sector_pct` above 30% in a group of many firms.
 4. **Business description**: `profile_note` and `profile` for the products and channels the company names.
@@ -123,7 +125,7 @@ Check consistency: cash every year, or gaps. A high payout with negative FCF is 
 
 **Integrity cannot be measured from this source.** Four proxies can be measured, and each one is a fact about behaviour, not about character.
 
-1. **Promises kept**: `summary.plan_vs_actual`, `plan_years`, `plan_hit_rate_pct`. The company publishes a profit plan at the AGM and the annual result either lands near it or does not. Consistent large misses, in either direction, are data. Use only when `plan_years` is at least three.
+1. **Promises kept**: `summary.plan_vs_actual`, `plan_years`, `plan_basis`, and both hit rates. The basis is `ambiguous` whenever neither the pre-tax nor the post-tax figure matches the published plan, and in that case the answer is unknown until the AGM resolution is read. The company publishes a profit plan at the AGM and the annual result either lands near it or does not. Consistent large misses, in either direction, are data. Use only when `plan_years` is at least three.
 2. **Dilution against profit**: `share_count_change_pct` versus `profit_cagr_5y_pct`. Shares up 130% while five year profit CAGR is 3% describes where the value went. HPG and VCB both show large share growth; the interpretation differs by whether equity was raised at a fair price.
 3. **Insider behaviour**: `pack.ownership.insiders` with `registeredVolume`, `executionVolume`, `startDate`, `endDate`. The direction code is undocumented, so report the volumes and dates and say the direction needs the filing. Registrations to sell that get executed before results are a flag.
 4. **Cash returned versus raised**: cash dividends paid against any equity issuance in the same period, from `cash_dividend` and `share_count_change_pct`.

@@ -234,6 +234,7 @@ def per_year(rows, is_bank=False):
             "net_profit": num(v.get("ProfitAfterTax")),
             "parent_profit": num(v.get("ParentCompanyShareholderProfitAfterTax")),
             "ebit": num(v.get("EBIT")),
+            "profit_before_tax": num(v.get("ProfitBeforeTax")),
             "ebitda": num(v.get("EBITDA")),
             "total_asset": num(v.get("TotalAsset")),
             "equity": num(v.get("TotalStockHolderEquity")) or num(v.get("StockHolderEquity")),
@@ -251,8 +252,19 @@ def per_year(rows, is_bank=False):
             "ldr_pct": fraction_pct(v.get("LDR")),
             "capex": capex,
             "depreciation": num(v.get("DepreciationAndAmortization")),
+            "maintenance_capex": (min(capex, num(v.get("DepreciationAndAmortization")))
+                                  if capex is not None and num(v.get("DepreciationAndAmortization"))
+                                  else capex),
             "cfo": cfo,
             "fcf": fcf,
+            "owner_earnings": (cfo - min(capex, num(v.get("DepreciationAndAmortization"))))
+            if cfo is not None and capex is not None and num(v.get("DepreciationAndAmortization"))
+            else (cfo if cfo is not None else None),
+            "market_cap_at_period_end": num(v.get("MarketCapAtPeriodEnd")),
+            "roic_pct": fraction_pct(v.get("ROIC")),
+            "sector_roic_pct": fraction_pct(v.get("SectorROIC")),
+            "gross_margin_sector_pct": fraction_pct(v.get("SectorGrossMargin")),
+            "sector_roe_pct": fraction_pct(v.get("SectorROE")),
             "fx_effect": num(v.get("EffectOfForeignExchangeDifference")),
             "shares": num(v.get("ShareAtPeriodEnd")),
             "eps": num(v.get("BasicEPS")),
@@ -265,6 +277,9 @@ def per_year(rows, is_bank=False):
             "plan_revenue": num(v.get("PlanningRevenue")),
             "gross_margin_pct": pct(num(v.get("GrossProfit")), revenue),
             "fcf_margin_pct": pct(fcf, revenue),
+            "owner_earnings_margin_pct": pct((cfo - min(capex, num(v.get("DepreciationAndAmortization"))))
+                                             if cfo is not None and capex is not None
+                                             and num(v.get("DepreciationAndAmortization")) else cfo, revenue),
             "capex_intensity_pct": pct(capex, revenue),
             "fixed_asset_ratio_pct": pct(num(v.get("FixedAsset")), num(v.get("TotalAsset"))),
             "interest_coverage_x": div(num(v.get("EBIT")) or num(v.get("NetProfitFromOperatingActivity")), num(v.get("InterestExpense"))),
@@ -294,10 +309,38 @@ def summarise(years):
     revenue = [r["revenue"] for r in rows if r["revenue"] is not None]
     shares = [r["shares"] for r in rows if r["shares"] is not None]
     margins = [r["gross_margin_pct"] for r in rows if r["gross_margin_pct"] is not None]
-    plan_pairs = [{"year": r["year"], "plan_profit": r["plan_profit"], "actual_profit": r["parent_profit"] or r["net_profit"]}
-                  for r in rows if r["plan_profit"] and (r["parent_profit"] or r["net_profit"])]
-    hits = [p for p in plan_pairs
-            if p["actual_profit"] >= p["plan_profit"]]
+    plan_pairs = []
+    for r in rows:
+        plan = r["plan_profit"]
+        pat = r["parent_profit"] or r["net_profit"]
+        if not plan or not pat:
+            continue
+        plan_pairs.append({"year": r["year"], "plan_profit": plan, "actual_profit": pat,
+                           "actual_pretax": r.get("profit_before_tax")})
+    # The plan a company publishes is sometimes pre tax and sometimes after tax.
+    # Pick the basis whose median plan/actual ratio sits closest to 1.0.
+    def basis_ratio(key):
+        ratios = [pair["plan_profit"] / pair[key] for pair in plan_pairs if pair.get(key)]
+        return statistics.median(ratios) if ratios else None
+
+    ratio_pat = basis_ratio("actual_profit")
+    ratio_pbt = basis_ratio("actual_pretax")
+    if ratio_pat is not None and abs(ratio_pat - 1) <= 0.05:
+        plan_basis = "parent_profit"
+    elif ratio_pbt is not None and abs(ratio_pbt - 1) <= 0.05:
+        plan_basis = "profit_before_tax"
+    else:
+        # Neither basis matches the published plan closely. Say so instead of
+        # scoring management against a number that may not be comparable.
+        plan_basis = "ambiguous"
+    def hit_rate(key):
+        pairs = [pair for pair in plan_pairs if pair.get(key) and pair["plan_profit"]]
+        if not pairs:
+            return None
+        return round(sum(1 for pair in pairs if pair[key] >= pair["plan_profit"]) / len(pairs) * 100, 1)
+    chosen = "actual_profit" if plan_basis == "parent_profit" else "actual_pretax"
+    plan_hits = [pair for pair in plan_pairs if pair.get(chosen) and pair["plan_profit"]]
+    hits = [pair for pair in plan_hits if pair[chosen] >= pair["plan_profit"]]
     sign_changes = sum(1 for a, b in zip(fcf, fcf[1:]) if (a < 0) != (b < 0))
     summary = {
         "years": len(rows),
@@ -319,10 +362,25 @@ def summarise(years):
         "fcf_sign_changes": sign_changes,
         "gross_margin_stdev_pct": round(statistics.pstdev(margins), 2) if len(margins) > 1 else None,
         "share_count_change_pct": round((shares[-1] / shares[0] - 1) * 100, 2) if len(shares) > 1 and shares[0] else None,
-        "plan_vs_actual": [dict(pair, delta_pct=round((pair["actual_profit"] / pair["plan_profit"] - 1) * 100, 2))
-                           for pair in plan_pairs],
+        "plan_vs_actual": [{
+            "year": pair["year"],
+            "plan_profit": pair["plan_profit"],
+            "actual_pat": pair["actual_profit"],
+            "actual_pbt": pair.get("actual_pretax"),
+            "delta_pat_pct": round((pair["actual_profit"] / pair["plan_profit"] - 1) * 100, 2)
+            if pair.get("actual_profit") else None,
+            "delta_pbt_pct": round((pair["actual_pretax"] / pair["plan_profit"] - 1) * 100, 2)
+            if pair.get("actual_pretax") else None,
+        } for pair in plan_pairs],
+        "plan_basis": plan_basis,
+        "plan_basis_ratio_pat": round(ratio_pat, 3) if ratio_pat else None,
+        "plan_basis_ratio_pbt": round(ratio_pbt, 3) if ratio_pbt else None,
         "plan_years": len(plan_pairs),
-        "plan_hit_rate_pct": round(len(hits) / len(plan_pairs) * 100, 1) if plan_pairs else None,
+        "plan_hit_rate_pct": round(len(hits) / len(plan_hits) * 100, 1) if plan_hits else None,
+        "plan_hit_rate_pat_pct": hit_rate("actual_profit"),
+        "plan_hit_rate_pbt_pct": hit_rate("actual_pretax"),
+        "eps_cagr_3y_pct": cagr(rows[-4]["eps"], rows[-1]["eps"], 3) if len(rows) >= 4 and rows[-4].get("eps") else None,
+        "eps_cagr_5y_pct": cagr(rows[-6]["eps"], rows[-1]["eps"], 5) if len(rows) >= 6 and rows[-6].get("eps") else None,
         "capex_intensity_avg_pct": round(statistics.mean([r["capex_intensity_pct"] for r in rows
                                                           if r["capex_intensity_pct"] is not None]), 2)
         if any(r["capex_intensity_pct"] is not None for r in rows) else None,
@@ -422,22 +480,37 @@ def signals(years, summary, company_type):
 
     share_change = summary.get("share_count_change_pct")
     profit_cagr = summary.get("profit_cagr_5y_pct")
+    bonus_factor = 1.0
+    bonus_years = []
+    for row in years:
+        dividend = row.get("stock_dividend") or 0
+        if dividend > 1:
+            dividend = dividend / 100.0
+        if dividend > 0:
+            bonus_years.append(row["year"])
+        bonus_factor *= (1 + dividend)
+    bonus_growth = round((bonus_factor - 1) * 100, 1)
+    beyond_bonus = round(share_change - bonus_growth, 1) if share_change is not None else None
     if share_change is None:
         dilution_label = "unknown"
-    elif share_change <= 2:
-        dilution_label = "stable"
-    elif profit_cagr is not None and profit_cagr >= share_change:
-        dilution_label = "grew_faster_than_dilution"
+    elif abs(share_change) <= 2:
+        dilution_label = "stable_share_count"
     else:
-        dilution_label = "dilutive"
+        dilution_label = "share_count_grew"
     out["dilution"] = {"label": dilution_label, "share_change_pct": share_change,
+                       "bonus_implied_growth_pct": bonus_growth,
+                       "growth_beyond_bonus_pp": beyond_bonus,
+                       "stock_dividend_years": bonus_years,
                        "profit_cagr_5y_pct": profit_cagr,
-                       "note": "share growth includes bonus issues and stock dividends; check PaidInCapital to tell paid in value from a bonus"}
+                       "eps_cagr_5y_pct": summary.get("eps_cagr_5y_pct"),
+                       "note": "a fact, not a verdict. Bonus shares move the share count without moving value, and dividend timing does not line up perfectly with period end share counts. Growth beyond the bonus estimate may be a cash issue or an employee scheme; whether it was dilutive depends on the issue price, which this source does not carry."}
 
     plan_years = summary.get("plan_years") or 0
     hit = summary.get("plan_hit_rate_pct")
     if plan_years < 3:
         promise_label = "insufficient_years"
+    elif summary.get("plan_basis") == "ambiguous":
+        promise_label = "basis_ambiguous"
     elif hit is not None and hit >= 60:
         promise_label = "plans_roughly_met"
     else:
@@ -480,6 +553,219 @@ def signals(years, summary, company_type):
         "non_interest_financial_cost_pct_of_profit": round(fx_sum / profit_sum * 100, 1)
         if fx_sum and profit_sum else None,
         "note": "no USD/VND series in the catalog; export and import shares are external",
+    }
+    return out
+
+
+def buffett(years, summary, market_cap_vnd, bond_pct, required_return, company_type):
+    """Tests drawn from the public Buffett and Munger criteria, each with its threshold.
+
+    These are necessary conditions, not a score to rank by. A company that fails
+    one can still be a good investment for a reason the data cannot see, and a
+    company that passes all of them can still be a bad one at the wrong price.
+    """
+    is_bank = str(company_type).lower() == "bank"
+    rows = [row for row in years if row.get("year")]
+    out = {"tests": [], "owner_earnings": {}, "one_dollar_test": {}, "moat": {},
+           "predictability": {}, "red_flags": [], "valuation": {}}
+    if not rows:
+        return out
+
+    def add(name, passed, value, threshold, note=None):
+        out["tests"].append({"test": name, "passed": passed, "value": value, "threshold": threshold,
+                             **({"note": note} if note else {})})
+
+    oe = [row["owner_earnings"] for row in rows if row.get("owner_earnings") is not None]
+    oe_recent = oe[-3:]
+    oe_avg = statistics.mean(oe_recent) if oe_recent else None
+    oe_yield = (oe_avg / market_cap_vnd * 100) if oe_avg is not None and market_cap_vnd else None
+    out["owner_earnings"] = {
+        "definition": "operating cash flow minus maintenance capex, where maintenance capex is the smaller of capex and depreciation",
+        "why": "Buffett's owner earnings, in cash form. No working capital sign convention is applied because the field does not state its sign.",
+        "per_year": [{"year": row["year"], "owner_earnings": row.get("owner_earnings"),
+                      "margin_pct": row.get("owner_earnings_margin_pct"),
+                      "capex": row.get("capex"), "depreciation": row.get("depreciation"),
+                      "maintenance_capex": row.get("maintenance_capex")} for row in rows],
+        "average_3y_vnd": round(oe_avg) if oe_avg is not None else None,
+        "yield_pct": round(oe_yield, 2) if oe_yield is not None else None,
+    }
+    add("owner earnings positive on average", None if oe_avg is None else oe_avg > 0,
+        round(oe_avg) if oe_avg is not None else None, "> 0 VND")
+
+    retained = 0.0
+    paid = 0.0
+    usable = []
+    for row in rows:
+        profit = row.get("parent_profit") or row.get("net_profit")
+        if profit is None:
+            continue
+        cash_out = (row.get("cash_dividend") or 0) * (row.get("shares") or 0)
+        retained += profit
+        paid += cash_out
+        usable.append(row)
+    retained -= paid
+    first_cap = usable[0].get("market_cap_at_period_end") if usable else None
+    last_cap = usable[-1].get("market_cap_at_period_end") if usable else None
+    if retained > 0 and first_cap and last_cap:
+        created = last_cap - first_cap
+        out["one_dollar_test"] = {
+            "window": [usable[0]["year"], usable[-1]["year"]],
+            "retained_vnd": round(retained),
+            "cash_paid_out_vnd": round(paid),
+            "market_value_change_vnd": round(created),
+            "value_per_dollar_retained": round(created / retained, 2),
+            "label": "passes" if created >= retained else "fails",
+        }
+        add("one dollar retained created one dollar of value", created >= retained,
+            round(created / retained, 2), ">= 1.0x")
+    else:
+        out["one_dollar_test"] = {"label": "not_applicable", "retained_vnd": round(retained),
+                                  "reason": "retained earnings are zero or negative, or market cap history is missing"}
+        add("one dollar retained created one dollar of value", "unknown", None, ">= 1.0x")
+
+    roic = [row["roic_pct"] for row in rows if row.get("roic_pct") is not None]
+    roe = [row["roe_pct"] for row in rows if row.get("roe_pct") is not None]
+    margins = [(row["gross_margin_pct"], row.get("gross_margin_sector_pct")) for row in rows
+               if row.get("gross_margin_pct") is not None]
+    above_sector = sum(1 for own, sector in margins if sector is not None and own > sector)
+    roic_median = round(statistics.median(roic), 2) if roic else None
+    roe_median = round(statistics.median(roe), 2) if roe else None
+    margin_stdev = summary.get("gross_margin_stdev_pct")
+    moat_points = 0
+    moat_notes = []
+    if roic_median is not None and roic_median >= 15:
+        moat_points += 1
+        moat_notes.append("ROIC at or above 15 percent")
+    if roe_median is not None and roe_median >= 15:
+        moat_points += 1
+        moat_notes.append("ROE at or above 15 percent")
+    if margins and above_sector >= max(2, len(margins) // 2 + 1):
+        moat_points += 1
+        moat_notes.append("gross margin above the ICB sector in most years")
+    if margin_stdev is not None and margin_stdev <= 3:
+        moat_points += 1
+        moat_notes.append("gross margin stable within 3 points")
+    out["moat"] = {
+        "score": moat_points,
+        "label": "durable" if moat_points >= 3 else ("narrow" if moat_points == 2 else "none"),
+        "roic_median_pct": roic_median,
+        "roic_above_15_years": sum(1 for value in roic if value >= 15),
+        "roe_median_pct": roe_median,
+        "gross_margin_above_sector_years": above_sector,
+        "gross_margin_stdev_pct": margin_stdev,
+        "evidence": moat_notes,
+        "caveat": "price competition shows up in margins before it shows up in returns; a high ROIC in one cycle year is not a moat",
+    }
+    add("moat: returns and pricing power hold up", moat_points >= 2, moat_points, "score >= 2 of 4")
+
+    revenue = [row["revenue"] for row in rows if row.get("revenue")]
+    profits = [(row.get("parent_profit") or row.get("net_profit")) for row in rows
+               if (row.get("parent_profit") or row.get("net_profit"))]
+    def cv(series):
+        if len(series) < 3:
+            return None
+        mean = statistics.mean(series)
+        return round(statistics.pstdev(series) / abs(mean), 2) if mean else None
+    revenue_cv, profit_cv = cv(revenue), cv(profits)
+    sign_changes = summary.get("fcf_sign_changes")
+    predictable_points = sum([
+        revenue_cv is not None and revenue_cv <= 0.25,
+        profit_cv is not None and profit_cv <= 0.4,
+        margin_stdev is not None and margin_stdev <= 3,
+        sign_changes is not None and sign_changes <= 1,
+    ])
+    out["predictability"] = {
+        "score": predictable_points,
+        "label": "predictable" if predictable_points >= 3 else ("mixed" if predictable_points == 2 else "unpredictable"),
+        "revenue_cv": revenue_cv, "profit_cv": profit_cv,
+        "gross_margin_stdev_pct": margin_stdev, "fcf_sign_changes": sign_changes,
+        "caveat": "six years is short. A commodity producer can look stable through one cycle.",
+    }
+    add("earnings are predictable enough to reason about ten years out", predictable_points >= 3,
+        predictable_points, "score >= 3 of 4")
+
+    balance = signals(rows, summary, company_type)["balance_sheet"]
+    if is_bank:
+        leverage_ok = (balance.get("npl_pct") is None or balance.get("npl_pct") < 3) and \
+                      (balance.get("equity_to_asset_pct") or 0) >= 6
+        add("balance sheet survives a bad year", leverage_ok,
+            {"equity_to_asset_pct": balance.get("equity_to_asset_pct"), "npl_pct": balance.get("npl_pct")},
+            "equity/assets >= 6% and NPL < 3%")
+    else:
+        nde = balance.get("net_debt_to_equity_x")
+        coverage = balance.get("interest_coverage_x")
+        leverage_ok = (nde is None or nde < 2) and (coverage is None or coverage >= 3)
+        add("balance sheet survives a bad year", leverage_ok,
+            {"net_debt_to_equity_x": nde, "interest_coverage_x": coverage},
+            "net debt/equity < 2x and interest cover >= 3x")
+    out["leverage_test"] = {"passed": leverage_ok, "detail": balance}
+
+    plan_years = summary.get("plan_years") or 0
+    hit = summary.get("plan_hit_rate_pct")
+    plan_basis = summary.get("plan_basis")
+    if plan_years < 3 or plan_basis == "ambiguous":
+        add("management met the profit plan it published", "unknown",
+            {"years": plan_years, "basis": plan_basis,
+             "hit_rate_pat_pct": summary.get("plan_hit_rate_pat_pct"),
+             "hit_rate_pbt_pct": summary.get("plan_hit_rate_pbt_pct")},
+            "hit rate >= 50% over 3 years, on a basis that matches the published plan")
+    else:
+        add("management met the profit plan it published", (hit or 0) >= 50,
+            {"hit_rate_pct": hit, "years": plan_years, "basis": plan_basis},
+            "hit rate >= 50% over 3 years")
+
+    bond = bond_pct
+    spread = round(oe_yield - bond, 2) if (oe_yield is not None and bond is not None) else None
+    no_growth_value = (oe_avg / required_return) if (oe_avg is not None and required_return) else None
+    gap = round((market_cap_vnd / no_growth_value - 1) * 100, 1) if no_growth_value and market_cap_vnd else None
+    out["valuation"] = {
+        "owner_earnings_yield_pct": round(oe_yield, 2) if oe_yield is not None else None,
+        "bond_10y_pct": bond,
+        "spread_over_bond_pct": spread,
+        "required_return": required_return,
+        "no_growth_value_vnd": round(no_growth_value) if no_growth_value else None,
+        "market_cap_vnd": market_cap_vnd,
+        "price_above_no_growth_value_pct": gap,
+        "munger_return_proxy_pct": roe_median,
+        "method": "no growth perpetuity on the three year average owner earnings at the required return. A bound, not intrinsic value.",
+    }
+    add("owner earnings yield beats the ten year government bond", None if spread is None else spread > 0,
+        {"spread_pct": spread, "bond_10y_pct": bond}, "> 0 points over the bond")
+
+    flags = []
+    def flag(name, value, threshold, note=None):
+        flags.append({"flag": name, "value": value, "threshold": threshold, **({"note": note} if note else {})})
+    if (summary.get("fcf_years_total") or 0) and (summary.get("fcf_years_positive") or 0) <= (summary["fcf_years_total"] - 3):
+        flag("free cash flow was negative in three or more years",
+             "%s of %s" % (summary.get("fcf_years_total", 0) - summary.get("fcf_years_positive", 0),
+                           summary.get("fcf_years_total")), "3 or more negative years")
+    if not is_bank and balance.get("interest_coverage_x") is not None and balance["interest_coverage_x"] < 3:
+        flag("interest cover below 3x", round(balance["interest_coverage_x"], 2), "< 3x")
+    if not is_bank and (balance.get("net_debt_to_equity_x") or 0) > 2:
+        flag("net debt above twice equity", balance.get("net_debt_to_equity_x"), "> 2x")
+    if roic_median is not None and roic_median < 10 and (summary.get("capex_intensity_avg_pct") or 0) > 10:
+        flag("capital intensive business earning below 10 percent on capital",
+             {"roic_median_pct": roic_median, "capex_intensity_avg_pct": summary.get("capex_intensity_avg_pct")},
+             "ROIC < 10% with capex > 10% of revenue")
+    if margins and len(margins) >= 4:
+        margins_only = [own for own, _ in margins]
+        if margins_only[-1] < margins_only[0] and margins_only[-1] < margins_only[-2] < margins_only[-3]:
+            flag("gross margin fell three years in a row", round(margins_only[-1], 2), "falling trend")
+    if plan_years >= 3 and plan_basis != "ambiguous" and (hit or 0) < 50:
+        flag("profit plan missed in most years", "%.1f%% hit rate" % hit, "< 50%")
+    if revenue_cv is not None and revenue_cv > 0.35:
+        flag("revenue swings too much for a ten year forecast", revenue_cv, "CV > 0.35")
+    if (summary.get("fcf_sign_changes") or 0) >= 3:
+        flag("free cash flow changed sign three or more times", summary.get("fcf_sign_changes"), ">= 3 changes")
+    out["red_flags"] = flags
+    out["red_flag_count"] = len(flags)
+    out["red_flag_label"] = "clean" if len(flags) <= 1 else ("watch" if len(flags) <= 3 else "avoid")
+
+    computable = [item for item in out["tests"] if item["passed"] is not None]
+    out["score"] = {
+        "passed": sum(1 for item in computable if item["passed"] is True),
+        "computable": len(computable),
+        "total_tests": len(out["tests"]),
     }
     return out
 
@@ -626,7 +912,7 @@ def peer_table(icb_code, exclude):
             "rows": rows}
 
 
-def build(symbol, full=False):
+def build(symbol, full=False, required_return=0.12):
     sym = symbol.upper()
     cache = 3600
     company = get("/symbols/" + sym)
@@ -709,6 +995,13 @@ def build(symbol, full=False):
         scale["profit_share_of_icb_sector_pct"] = round(
             last_values["ProfitAfterTax"] / last_values["SectorProfitAfterTax"] * 100, 2)
 
+    bond = resolve_macro("hnx", "gov_bond_benchmark_yield_hnx")
+    bond_pct = ((bond.get("latest") or {}).get("value")) if isinstance(bond, dict) else None
+    buffett_block = buffett(years, summary, (fundamental or {}).get("marketCap"), bond_pct,
+                            required_return, company_type)
+    buffett_block["bond_source"] = {"uid": bond.get("uid"), "name": bond.get("name"),
+                                    "item": bond.get("item"), "period": (bond.get("latest") or {}).get("period")}
+
     return {
         "symbol": sym,
         "generated_at": fa.now_local().isoformat(),
@@ -718,6 +1011,7 @@ def build(symbol, full=False):
             "indicators": "financial-indicators values such as ROE are already percent (17.48)",
             "price": "price.close_vnd is VND; raw quote rows multiply by their unit",
             "quarters": "ascending, newest last",
+            "buffett": "tests are necessary conditions with stated thresholds, not a score to rank companies by",
         },
         "company": company,
         "profile": {k: profile.get(k) for k in ("companyName", "shortName", "internationalName", "icbCode", "industryCode",
@@ -730,7 +1024,8 @@ def build(symbol, full=False):
         "indicators": indicators,
         "derived": {"company_type": company_type, "annual": years,
                     "summary": summary,
-                    "signals": signals(years, summary, company_type)},
+                    "signals": signals(years, summary, company_type),
+                    "buffett": buffett_block},
         "quarters": quarters,
         "statements": {"balance_sheet": bs, "income_statement": inc},
         "ownership": {"holders": (holders or [])[:15], "insiders": (insiders or [])[:15],
@@ -759,12 +1054,16 @@ def main(argv):
     parser.add_argument("--out", help="write to this file instead of stdout")
     parser.add_argument("--full", action="store_true", help="carry all ~300 financial fields instead of the core set")
     parser.add_argument("--refresh", action="store_true", help="bypass the disk cache, for use after a filing")
+    parser.add_argument("--required-return", type=float, default=0.12,
+                        help="discount rate for the no growth owner earnings bound, default 0.12")
     parser.add_argument("--pretty", action="store_true")
     args = parser.parse_args(argv)
     global REFRESH
     REFRESH = args.refresh
     try:
-        pack = build(args.symbol, args.full)
+        if not 0.05 <= args.required_return <= 0.30:
+            raise SystemExit("--required-return must be between 0.05 and 0.30")
+        pack = build(args.symbol, args.full, args.required_return)
     except fa.ApiError as exc:
         json.dump({"error": str(exc), "status": exc.status, "endpoint": exc.path}, sys.stdout, ensure_ascii=False, indent=2)
         sys.stdout.write("\n")

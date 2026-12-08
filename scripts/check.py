@@ -161,7 +161,7 @@ def check_live():
     try:
         quotes = fa.api_get("/symbols/VCB/historical-quotes",
                             {"startDate": (today - dt.timedelta(days=20)).isoformat(),
-                             "endDate": today.isoformat(), "limit": 20}, max_age=0)
+                             "endDate": today.isoformat(), "limit": 20}, max_age=0, retries=6)
     except Exception as exc:
         fail("live: quote call failed: %s" % str(exc)[:120])
         return
@@ -174,7 +174,7 @@ def check_live():
     close_vnd = quote["priceClose"] * unit
 
     try:
-        fundamental = fa.api_get("/symbols/VCB/fundamental", max_age=0)
+        fundamental = fa.api_get("/symbols/VCB/fundamental", max_age=0, retries=6)
     except Exception as exc:
         fail("live: fundamental call failed: %s" % str(exc)[:120])
         return
@@ -193,7 +193,7 @@ def check_live():
         print("ok    live: turnover identity, %.0f vs %.0f VND" % (traded, average))
 
     try:
-        annual = fa.api_get("/symbols/VCB/financial-data", {"type": "Y", "count": 2}, max_age=0)
+        annual = fa.api_get("/symbols/VCB/financial-data", {"type": "Y", "count": 2}, max_age=0, retries=6)
     except Exception as exc:
         fail("live: financial-data call failed: %s" % str(exc)[:120])
         return
@@ -218,6 +218,15 @@ def check_live():
 
     summary = pack.summarise(years)
     labels = pack.signals(years, summary, "Bank")
+    buffett = pack.buffett(years, summary, fundamental.get("marketCap"), None, 0.12, "Bank")
+    for key in ("tests", "moat", "owner_earnings", "one_dollar_test", "predictability",
+                "red_flags", "valuation"):
+        if key not in buffett:
+            fail("live: buffett block missing %s" % key)
+    if buffett["score"]["passed"] > buffett["score"]["computable"]:
+        fail("live: buffett score passes more tests than it can compute")
+    print("ok    live: buffett block, %d of %d tests computable"
+          % (buffett["score"]["passed"], buffett["score"]["computable"]))
     for key in ("fcf", "capex", "dividends", "balance_sheet", "dilution", "promises",
                 "rate_sensitivity", "fx_sensitivity"):
         if key not in labels or not labels[key].get("label"):

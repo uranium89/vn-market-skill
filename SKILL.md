@@ -1,6 +1,6 @@
 ---
 name: vn-market
-description: Vietnam market data and equity research through the FireAnt API. Use when a task needs Vietnamese stock prices, financials, valuation ratios, shareholder structure, sector rotation, foreign flows, or Vietnam macro series (CPI, GDP, rates, PMI, credit, trade). Triggers on tickers like VCB, HPG, FPT, VNM, on VNINDEX or HNX/UPCOM, and on questions about the Vietnamese market, a listed company, or Vietnam macro. Also use for screening the 1,500 listed tickers, for the eleven question company report, and for Vietnamese requests such as bao cao doanh nghiep, phan tich co phieu, vi mo Viet Nam, lai suat, ty gia, co tuc, dinh gia.
+description: Vietnam market data and equity research through the FireAnt API. Use when a task needs Vietnamese stock prices, financials, valuation ratios, shareholder structure, sector rotation, foreign flows, or Vietnam macro series (CPI, GDP, rates, PMI, credit, trade). Triggers on tickers like VCB, HPG, FPT, VNM, on VNINDEX or HNX/UPCOM, and on questions about the Vietnamese market, a listed company, or Vietnam macro. Also use for screening the 1,500 listed tickers, for the eleven question company report, for value investing checks on moat, owner earnings, the one dollar retained test, margin of safety, and inversion, and for Vietnamese requests such as bao cao doanh nghiep, phan tich co phieu, vi mo Viet Nam, lai suat, ty gia, co tuc, dinh gia, loi the canh tranh, gia tri noi tai.
 ---
 
 # vn-market
@@ -38,6 +38,7 @@ Cite the endpoint and `fetched_at` when a number matters. `--select a,b,c` trims
 | What happened in the market today | `playbooks/market-pulse.md` |
 | Tell me about one company | `playbooks/company-brief.md` |
 | Full company report on the eleven fixed questions | `playbooks/company-report.md` |
+| Does this pass a Buffett and Munger style filter | `playbooks/buffett-lens.md` |
 | Find me ideas / screen the market | `playbooks/screen-for-ideas.md` |
 | Is this cheap, and is the market wrong | `playbooks/valuation-check.md` |
 | Which sectors are working | `playbooks/sector-rotation.md` |
@@ -49,6 +50,7 @@ Read the playbook before you call commands. Each one names the calls, the order,
 ## Required reading by task
 
 - A full company report: `references/report-template.md`, `references/industry-macro-map.md`, and `references/vietnamese-terms.md` for the wording
+- A value investing filter: `references/buffett-munger-checklist.md`
 - Any output with numbers: `references/output-contract.md`
 - Units, periods, adjusted prices, ICB levels: `references/data-semantics.md`
 - Field names for financials: `references/field-map.md`
@@ -97,6 +99,8 @@ python3 scripts/pack.py HPG --out /tmp/HPG.json   # ~20s, every series the repor
 python3 scripts/pack.py VCB --out /tmp/VCB.json --full
 python3 scripts/pack.py HPG --refresh --out /tmp/HPG.json   # after a filing, bypass the cache
 ```
+
+`derived.buffett` holds the moat, owner earnings, one dollar retained, predictability, red flag and margin of safety tests, each with its threshold. `--required-return` sets the discount rate for the no growth bound, default 0.12.
 
 Then read `derived.signals` first. It holds the rule based labels for free cash flow, capex profile, dividends, balance sheet, dilution, kept promises, rate shock, and FX drag, each with the numbers behind it. Start from the label, then explain it.
 

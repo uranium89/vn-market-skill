@@ -152,7 +152,7 @@ def write_cache(path, params, data):
         pass
 
 
-def api_get(path, params=None, max_age=0, retries=3):
+def api_get(path, params=None, max_age=0, retries=4):
     params = {k: v for k, v in (params or {}).items() if v is not None}
     cached = read_cache(path, params, max_age)
     if cached is not None:
@@ -178,9 +178,15 @@ def api_get(path, params=None, max_age=0, retries=3):
             if exc.code == 401 and attempt == 0:
                 token(force=True)
                 continue
-            if exc.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
+            edge_404 = exc.code == 404 and body.lstrip().startswith("<")
+            if (exc.code in (429, 500, 502, 503, 504) or edge_404) and attempt < retries - 1:
+                # A 404 with an HTML body comes from an edge proxy, not from the
+                # API. The API answers a genuinely missing path with JSON or text.
+                # The proxy recovers on its own within a few seconds.
+                delay = (2.0 * (attempt + 1) ** 1.5) if edge_404 else (1.5 * (attempt + 1))
+                sys.stderr.write("retry %d/%d in %.0fs: %s\n" % (attempt + 1, retries, delay, path))
                 last = ApiError(exc.code, path, body)
-                time.sleep(1.5 * (attempt + 1))
+                time.sleep(delay)
                 continue
             raise ApiError(exc.code, path, body)
         except urllib.error.URLError as exc:
