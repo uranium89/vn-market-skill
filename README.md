@@ -62,7 +62,7 @@ One call collects the evidence:
 python3 scripts/pack.py HPG --out /tmp/HPG.json
 ```
 
-That is the company row, valuation, a year of price with 52 week position, six years of annuals, eight quarters, ratios, ownership, dividends, the event timeline, industry stats, the ICB level 4 peer table, and the macro series mapped to the industry. The `derived` block already computes capex intensity, FCF stability, dilution, plan-versus-actual profit, interest coverage, and for banks NIM, CIR, NPL and CAR, so the report argues instead of doing arithmetic.
+That is the company row, valuation, a year of price with 52 week position, six years of annuals, eight quarters, ratios, ownership, dividends, the event timeline, industry stats, the ICB level 4 peer table, and the macro series mapped to the industry. The `derived` block computes capex intensity, FCF stability, dilution, plan-versus-actual profit, interest coverage, and for banks NIM, CIR, NPL and CAR. Its `signals` block turns those into labelled rules, including the profit hit from a one point rate rise, so two reports on two companies reach verdicts the same way.
 
 Two answers are deliberately limited. FireAnt has no global peer data and no product level market share, so those sections say `Không đủ dữ liệu` and name what would close the gap, rather than inventing a ranking.
 
@@ -106,7 +106,7 @@ playbooks/                market-pulse, company-brief, company-report (11 questi
 principles/               evidence-or-silence, point-in-time, unit-discipline,
                           like-for-like, claim-labels, downside-first
 references/               fireant-api, data-semantics, field-map, output-contract,
-                          report-template, industry-macro-map
+                          report-template, industry-macro-map, vietnamese-terms
 scripts/fa.py             the CLI, stdlib only
 scripts/pack.py           one company, every series a report needs, with derived metrics
 scripts/check.py          validates frontmatter, links, and every endpoint claim
@@ -127,9 +127,14 @@ Not investment advice. The skill produces dated, traceable analysis of public da
 ## Develop
 
 ```bash
-python3 scripts/check.py      # 0 errors or the docs drifted from reality
-python3 scripts/fa.py --help
+python3 -m unittest discover -s tests   # unit tests for the derived math, no network
+python3 scripts/check.py                # frontmatter, links, endpoint claims, CLI shape
+python3 scripts/check.py --live         # unit and identity invariants against the live API
 ```
+
+`--live` checks the promises the docs make. Market cap divided by shares must land on the closing price. Turnover divided by volume must land on the average price. ROE computed from profit and equity must match the reported ratio. FCF must equal operating cash flow minus capex. If a future API change breaks a unit, this fails before a report quotes it.
+
+The unit tests cover the arithmetic that a wrong answer would hide in: CAGR, fraction to percent, FCF fallback, plan versus actual, the signal thresholds, and the rate shock.
 
 Two code systems live in the API and both are needed: `industryCode` such as `8350` for `/industries/*` and `icbCode` such as `30101010` for `/icb/*`. Passing one to the other returns an empty list, not an error.
 

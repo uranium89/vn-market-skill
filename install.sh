@@ -58,4 +58,9 @@ for base in "${TARGETS[@]}"; do
   fi
 done
 
-python3 "$ROOT/scripts/check.py" >/dev/null && echo "skill checks passed"
+if python3 "$ROOT/scripts/check.py"; then
+  echo "skill checks passed"
+else
+  echo "skill checks failed, see above" >&2
+  exit 1
+fi

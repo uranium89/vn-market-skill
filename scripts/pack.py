@@ -165,6 +165,14 @@ CORE_FIELDS = [
 ]
 
 
+REFRESH = False  # set once from argv by main(); never mutated elsewhere
+
+
+def get(path, params=None, max_age=0):
+    """All network reads go through here so --refresh can bypass the disk cache."""
+    return fa.api_get(path, params, max_age=0 if REFRESH else max_age)
+
+
 def num(value):
     return value if isinstance(value, (int, float)) else None
 
@@ -328,10 +336,158 @@ def summarise(years):
     return summary
 
 
+def signals(years, summary, company_type):
+    """Rule based labels so two reports on two companies reach verdicts the same way.
+
+    Every label carries the numbers that produced it. The report still explains;
+    it just does not decide the threshold over again each time.
+    """
+    is_bank = str(company_type).lower() == "bank"
+    last = years[-1] if years else {}
+    out = {}
+
+    positive = summary.get("fcf_years_positive") or 0
+    total = summary.get("fcf_years_total") or 0
+    cv = summary.get("fcf_coefficient_of_variation")
+    if not total:
+        fcf_label = "unknown"
+    elif is_bank:
+        fcf_label = "not_applicable_for_bank"
+    elif positive >= max(total - 1, 3) and (cv is None or cv < 1.0):
+        fcf_label = "stable_positive"
+    elif positive * 2 >= total:
+        fcf_label = "volatile"
+    else:
+        fcf_label = "negative"
+    out["fcf"] = {"label": fcf_label, "years_positive": positive, "years_total": total,
+                  "coefficient_of_variation": cv, "sign_changes": summary.get("fcf_sign_changes")}
+
+    intensity = summary.get("capex_intensity_avg_pct")
+    if intensity is None:
+        capex_label = "unknown"
+    elif intensity <= 5:
+        capex_label = "asset_light"
+    elif intensity <= 10:
+        capex_label = "moderate"
+    else:
+        capex_label = "asset_heavy"
+    out["capex"] = {"label": capex_label, "avg_intensity_pct": intensity,
+                    "capex_to_depreciation_last": round(summary["capex_to_depreciation_last"], 2)
+                    if summary.get("capex_to_depreciation_last") is not None else None,
+                    "fixed_asset_ratio_pct": last.get("fixed_asset_ratio_pct")}
+
+    cash_years = [r["year"] for r in years[-5:] if (r.get("cash_dividend") or 0) > 0]
+    stock_years = [r["year"] for r in years[-5:] if (r.get("stock_dividend") or 0) > 0]
+    if not cash_years and not stock_years:
+        dividend_label = "none"
+    elif len(cash_years) >= 4:
+        dividend_label = "regular_cash"
+    elif cash_years:
+        dividend_label = "irregular_cash"
+    else:
+        dividend_label = "stock_only"
+    out["dividends"] = {"label": dividend_label, "cash_years_last5": cash_years,
+                        "stock_years_last5": stock_years,
+                        "last_cash_dividend_vnd": last.get("cash_dividend"),
+                        "payout_ratio_pct": last.get("payout_ratio_pct")}
+
+    if is_bank:
+        out["balance_sheet"] = {"label": "bank", "equity_to_asset_pct": last.get("equity_to_asset_pct"),
+                                "nim_pct": last.get("nim_pct"), "cir_pct": last.get("cir_pct"),
+                                "npl_pct": last.get("npl_pct"), "car_pct": last.get("car_pct"),
+                                "ldr_pct": last.get("ldr_pct")}
+    else:
+        net_debt = last.get("net_debt")
+        nde = last.get("net_debt_to_equity_x")
+        if net_debt is not None and net_debt < 0:
+            label = "net_cash"
+        elif nde is None:
+            label = "unknown"
+        elif nde < 1:
+            label = "conservative"
+        elif nde < 2:
+            label = "moderate"
+        else:
+            label = "leveraged"
+        short_debt = None
+        values = last.get("values") or {}
+        short_term = values.get("ShortTermInterestBearingDebt")
+        interest_bearing = (short_term or 0) + (values.get("LongTermInterestBearingDebt") or 0)
+        if interest_bearing:
+            short_debt = round((short_term or 0) / interest_bearing * 100, 1)
+        out["balance_sheet"] = {"label": label, "net_debt_vnd": net_debt,
+                                "net_debt_to_equity_x": nde,
+                                "interest_coverage_x": last.get("interest_coverage_x"),
+                                "short_term_debt_share_pct": short_debt}
+
+    share_change = summary.get("share_count_change_pct")
+    profit_cagr = summary.get("profit_cagr_5y_pct")
+    if share_change is None:
+        dilution_label = "unknown"
+    elif share_change <= 2:
+        dilution_label = "stable"
+    elif profit_cagr is not None and profit_cagr >= share_change:
+        dilution_label = "grew_faster_than_dilution"
+    else:
+        dilution_label = "dilutive"
+    out["dilution"] = {"label": dilution_label, "share_change_pct": share_change,
+                       "profit_cagr_5y_pct": profit_cagr,
+                       "note": "share growth includes bonus issues and stock dividends; check PaidInCapital to tell paid in value from a bonus"}
+
+    plan_years = summary.get("plan_years") or 0
+    hit = summary.get("plan_hit_rate_pct")
+    if plan_years < 3:
+        promise_label = "insufficient_years"
+    elif hit is not None and hit >= 60:
+        promise_label = "plans_roughly_met"
+    else:
+        promise_label = "plans_missed"
+    out["promises"] = {"label": promise_label, "years": plan_years, "hit_rate_pct": hit,
+                       "detail": summary.get("plan_vs_actual")}
+
+    if not is_bank:
+        parent_profit = last.get("parent_profit") or last.get("net_profit")
+        short_term_debt = (last.get("values") or {}).get("ShortTermInterestBearingDebt")
+        shock = None
+        profit_hit = None
+        if short_term_debt and parent_profit:
+            shock = short_term_debt * 0.01
+            profit_hit = round(shock / parent_profit * 100, 1)
+            shock = round(shock)
+        interest_burden = None
+        if last.get("interest_expense") and parent_profit:
+            interest_burden = round(last["interest_expense"] / parent_profit * 100, 1)
+        out["rate_sensitivity"] = {
+            "label": "borrower" if (last.get("net_debt") or 0) > 0 else "net_cash",
+            "method": "one point rise applied to all short term interest bearing debt, other things equal",
+            "one_point_cost_vnd": shock,
+            "one_point_cost_pct_of_profit": profit_hit,
+            "interest_expense_pct_of_profit": interest_burden,
+            "short_term_debt_share_pct": out["balance_sheet"]["short_term_debt_share_pct"],
+        }
+    else:
+        out["rate_sensitivity"] = {"label": "bank",
+                                   "nim_pct": last.get("nim_pct"),
+                                   "ldr_pct": last.get("ldr_pct"),
+                                   "note": "deposits reprice before loans in a tightening cycle"}
+
+    fx_sum = summary.get("non_interest_financial_cost_sum")
+    profit_sum = sum((r["parent_profit"] or r["net_profit"] or 0) for r in years)
+    out["fx_sensitivity"] = {
+        "label": "unknown_without_export_share",
+        "fx_effect_sum_vnd": summary.get("fx_effect_sum"),
+        "non_interest_financial_cost_sum_vnd": fx_sum,
+        "non_interest_financial_cost_pct_of_profit": round(fx_sum / profit_sum * 100, 1)
+        if fx_sum and profit_sum else None,
+        "note": "no USD/VND series in the catalog; export and import shares are external",
+    }
+    return out
+
+
 def price_block(symbol):
     end = fa.now_local().date()
     start = end - fa.dt.timedelta(days=400)
-    rows = fa.api_get("/symbols/%s/historical-quotes" % symbol,
+    rows = get("/symbols/%s/historical-quotes" % symbol,
                       {"startDate": start.isoformat(), "endDate": end.isoformat(), "limit": 400}, max_age=600)
     rows = rows or []
     if not rows:
@@ -375,7 +531,7 @@ def price_block(symbol):
 def resolve_macro(source, indicator, area=None, points=12):
     """Pick the most usable series for a source and indicator, then its last points."""
     try:
-        listing = fa.api_get("/macro-economic/series",
+        listing = get("/macro-economic/series",
                              {"source": source, "indicator": indicator, "limit": 60}, max_age=6 * 3600)
     except fa.ApiError as exc:
         return {"indicator": indicator, "source": source, "missing": str(exc)[:120]}
@@ -405,7 +561,7 @@ def resolve_macro(source, indicator, area=None, points=12):
         return {"indicator": indicator, "source": source, "missing": "no series for area %s" % area}
     start = (fa.now_local().date() - fa.dt.timedelta(days=5 * 365)).isoformat()
     try:
-        data = fa.api_get("/macro-economic/series/%s/data" % best["uid"],
+        data = get("/macro-economic/series/%s/data" % best["uid"],
                           {"from": start, "limit": 400}, max_age=6 * 3600)
     except fa.ApiError as exc:
         return {"indicator": indicator, "source": source, "missing": str(exc)[:120]}
@@ -429,7 +585,7 @@ def resolve_macro(source, indicator, area=None, points=12):
 
 def peer_table(icb_code, exclude):
     try:
-        symbols = fa.api_get("/icb/%s/symbols" % icb_code, max_age=86400) or []
+        symbols = get("/icb/%s/symbols" % icb_code, max_age=86400) or []
     except fa.ApiError:
         return {"missing": "no constituent list for %s" % icb_code}
     symbols = [s for s in symbols if s and s != exclude]
@@ -438,8 +594,8 @@ def peer_table(icb_code, exclude):
 
     def one(symbol):
         try:
-            rows = fa.api_get("/symbols/%s/financial-indicators" % symbol, max_age=12 * 3600)
-            fundamental = fa.api_get("/symbols/%s/fundamental" % symbol, max_age=12 * 3600) or {}
+            rows = get("/symbols/%s/financial-indicators" % symbol, max_age=12 * 3600)
+            fundamental = get("/symbols/%s/fundamental" % symbol, max_age=12 * 3600) or {}
         except fa.ApiError:
             return None
         values = {"symbol": symbol, "market_cap_vnd": fundamental.get("marketCap")}
@@ -473,23 +629,23 @@ def peer_table(icb_code, exclude):
 def build(symbol, full=False):
     sym = symbol.upper()
     cache = 3600
-    company = fa.api_get("/symbols/" + sym)
+    company = get("/symbols/" + sym)
     if not isinstance(company, dict) or not company.get("symbol"):
         raise fa.ApiError(404, "/symbols/" + sym, "no listing for ticker %s" % sym)
-    profile = fa.api_get("/symbols/%s/profile" % sym, max_age=24 * 3600)
-    fundamental = fa.api_get("/symbols/%s/fundamental" % sym, max_age=cache) or {}
-    estimated = fa.api_get("/symbols/%s/estimated-price" % sym, max_age=24 * 3600)
-    annual = fa.api_get("/symbols/%s/financial-data" % sym, {"type": "Y", "count": 6}, max_age=cache)
-    quarterly = fa.api_get("/symbols/%s/financial-data" % sym, {"type": "Q", "count": 8}, max_age=cache)
-    indicators = fa.api_get("/symbols/%s/financial-indicators" % sym, max_age=cache) or []
-    bs = fa.api_get("/symbols/%s/financial-reports" % sym, {"type": "BS", "period": "Y", "limit": 3}, max_age=24 * 3600)
-    inc = fa.api_get("/symbols/%s/financial-reports" % sym, {"type": "IS", "period": "Q", "limit": 4}, max_age=24 * 3600)
-    holders = fa.api_get("/symbols/%s/holders" % sym, max_age=24 * 3600)
-    insiders = fa.api_get("/symbols/%s/holder-transactions" % sym, max_age=24 * 3600)
-    officers = fa.api_get("/symbols/%s/officers" % sym, max_age=24 * 3600)
-    subs = fa.api_get("/symbols/%s/subsidiaries" % sym, max_age=24 * 3600)
-    dividends = fa.api_get("/symbols/%s/dividends" % sym, max_age=24 * 3600)
-    events = fa.api_get("/symbols/%s/timescale-marks" % sym,
+    profile = get("/symbols/%s/profile" % sym, max_age=24 * 3600)
+    fundamental = get("/symbols/%s/fundamental" % sym, max_age=cache) or {}
+    estimated = get("/symbols/%s/estimated-price" % sym, max_age=24 * 3600)
+    annual = get("/symbols/%s/financial-data" % sym, {"type": "Y", "count": 6}, max_age=cache)
+    quarterly = get("/symbols/%s/financial-data" % sym, {"type": "Q", "count": 8}, max_age=cache)
+    indicators = get("/symbols/%s/financial-indicators" % sym, max_age=cache) or []
+    bs = get("/symbols/%s/financial-reports" % sym, {"type": "BS", "period": "Y", "limit": 3}, max_age=24 * 3600)
+    inc = get("/symbols/%s/financial-reports" % sym, {"type": "IS", "period": "Q", "limit": 4}, max_age=24 * 3600)
+    holders = get("/symbols/%s/holders" % sym, max_age=24 * 3600)
+    insiders = get("/symbols/%s/holder-transactions" % sym, max_age=24 * 3600)
+    officers = get("/symbols/%s/officers" % sym, max_age=24 * 3600)
+    subs = get("/symbols/%s/subsidiaries" % sym, max_age=24 * 3600)
+    dividends = get("/symbols/%s/dividends" % sym, max_age=24 * 3600)
+    events = get("/symbols/%s/timescale-marks" % sym,
                         {"startDate": (fa.now_local().date() - fa.dt.timedelta(days=730)).isoformat(),
                          "endDate": fa.now_local().date().isoformat()}, max_age=6 * 3600)
     industry = company.get("industryCode")
@@ -498,11 +654,11 @@ def build(symbol, full=False):
     rrg = None
     if industry:
         try:
-            sector_stats = fa.api_get("/industries/%s/current-stats" % industry, max_age=1800)
-            sector_history = fa.api_get("/industries/%s/historical-stats" % industry,
+            sector_stats = get("/industries/%s/current-stats" % industry, max_age=1800)
+            sector_history = get("/industries/%s/historical-stats" % industry,
                                         {"startDate": (fa.now_local().date() - fa.dt.timedelta(days=365)).isoformat(),
                                          "endDate": fa.now_local().date().isoformat()}, max_age=6 * 3600)
-            rrg = fa.api_get("/industries/%s/rrg" % industry,
+            rrg = get("/industries/%s/rrg" % industry,
                              {"startDate": (fa.now_local().date() - fa.dt.timedelta(days=180)).isoformat(),
                               "endDate": fa.now_local().date().isoformat()}, max_age=6 * 3600)
         except fa.ApiError:
@@ -527,6 +683,7 @@ def build(symbol, full=False):
     raw_years = year_series(annual)
     company_type = (raw_years[-1]["v"].get("CompanyType") if raw_years else None) or "Unknown"
     is_bank = str(company_type).lower() == "bank"
+    summary = summarise(per_year(raw_years, is_bank))
     years = per_year(raw_years, is_bank)
     for row, raw in zip(years, raw_years):
         row["values"] = keep(raw["v"])
@@ -571,7 +728,9 @@ def build(symbol, full=False):
         "estimated_price": estimated,
         "price": price_block(sym),
         "indicators": indicators,
-        "derived": {"company_type": company_type, "annual": years, "summary": summarise(years)},
+        "derived": {"company_type": company_type, "annual": years,
+                    "summary": summary,
+                    "signals": signals(years, summary, company_type)},
         "quarters": quarters,
         "statements": {"balance_sheet": bs, "income_statement": inc},
         "ownership": {"holders": (holders or [])[:15], "insiders": (insiders or [])[:15],
@@ -599,8 +758,11 @@ def main(argv):
     parser.add_argument("symbol")
     parser.add_argument("--out", help="write to this file instead of stdout")
     parser.add_argument("--full", action="store_true", help="carry all ~300 financial fields instead of the core set")
+    parser.add_argument("--refresh", action="store_true", help="bypass the disk cache, for use after a filing")
     parser.add_argument("--pretty", action="store_true")
     args = parser.parse_args(argv)
+    global REFRESH
+    REFRESH = args.refresh
     try:
         pack = build(args.symbol, args.full)
     except fa.ApiError as exc:

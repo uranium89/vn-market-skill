@@ -37,6 +37,8 @@ Do not compute a return from two closes across an ex-dividend or split date with
 - `dividendYield`, `foreignOwnership`, `institutionOwnership`, `insiderOwnership`: fractions, not percent. 0.196 means 19.6%.
 - `sales_TTM`, `netProfit_TTM`: VND, trailing twelve months.
 
+During a trading session the quote moves and `fundamental` does not. `marketCap`, `pe` and `eps` reflect the last completed session, so a live price divided into market cap can drift by the day's move. Use the quote date and the fetch time, and do not present an intraday multiple as live.
+
 `fa financials SYM` returns one object per period, each with a `financialValues` map of roughly 300 fields. Groups that matter:
 
 - Income: `TotalRevenue`, `NetSale`, `GrossProfit`, `OperatingProfit`, `ProfitBeforeTax`, `ProfitAfterTax`, `ParentCompanyShareholderProfitAfterTax`.

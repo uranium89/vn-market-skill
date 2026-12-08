@@ -1,6 +1,6 @@
 ---
 name: vn-market
-description: Vietnam market data and equity research through the FireAnt API. Use when a task needs Vietnamese stock prices, financials, valuation ratios, shareholder structure, sector rotation, foreign flows, or Vietnam macro series (CPI, GDP, rates, PMI, credit, trade). Triggers on tickers like VCB, HPG, FPT, VNM, on VNINDEX or HNX/UPCOM, and on questions about the Vietnamese market, a listed company, or Vietnam macro. Also use for screening the 1,500 listed tickers and for building a defensible view with dated evidence.
+description: Vietnam market data and equity research through the FireAnt API. Use when a task needs Vietnamese stock prices, financials, valuation ratios, shareholder structure, sector rotation, foreign flows, or Vietnam macro series (CPI, GDP, rates, PMI, credit, trade). Triggers on tickers like VCB, HPG, FPT, VNM, on VNINDEX or HNX/UPCOM, and on questions about the Vietnamese market, a listed company, or Vietnam macro. Also use for screening the 1,500 listed tickers, for the eleven question company report, and for Vietnamese requests such as bao cao doanh nghiep, phan tich co phieu, vi mo Viet Nam, lai suat, ty gia, co tuc, dinh gia.
 ---
 
 # vn-market
@@ -14,6 +14,8 @@ If a number was not printed by a command you ran, you do not know it. Run the co
 ## Setup
 
 `scripts/fa.py` needs Python 3.8+ and nothing else. First call authenticates anonymously and caches the token in `~/.cache/vn-market`.
+
+Paths below are relative to the directory that holds this `SKILL.md`. Run commands from there, or prefix the script with that directory. A working directory somewhere else is the usual reason a command appears missing.
 
 ```bash
 python3 scripts/fa.py auth
@@ -46,7 +48,7 @@ Read the playbook before you call commands. Each one names the calls, the order,
 
 ## Required reading by task
 
-- A full company report: `references/report-template.md` and `references/industry-macro-map.md`
+- A full company report: `references/report-template.md`, `references/industry-macro-map.md`, and `references/vietnamese-terms.md` for the wording
 - Any output with numbers: `references/output-contract.md`
 - Units, periods, adjusted prices, ICB levels: `references/data-semantics.md`
 - Field names for financials: `references/field-map.md`
@@ -93,9 +95,10 @@ Full report pack, one call per company
 ```bash
 python3 scripts/pack.py HPG --out /tmp/HPG.json   # ~20s, every series the report needs
 python3 scripts/pack.py VCB --out /tmp/VCB.json --full
+python3 scripts/pack.py HPG --refresh --out /tmp/HPG.json   # after a filing, bypass the cache
 ```
 
-Then read `derived` for the computed metrics before writing anything.
+Then read `derived.signals` first. It holds the rule based labels for free cash flow, capex profile, dividends, balance sheet, dilution, kept promises, rate shock, and FX drag, each with the numbers behind it. Start from the label, then explain it.
 
 Cross-section and macro
 
@@ -137,5 +140,9 @@ State the as-of date, the number, the unit, and the endpoint that produced it. L
 `scripts/check.py` validates the skill and every endpoint named in the docs against the live Swagger. Run it after editing any file:
 
 ```bash
-python3 scripts/check.py
+python3 -m unittest discover -s tests   # 34 unit tests, no network
+python3 scripts/check.py                # docs, links, endpoint claims, CLI shape
+python3 scripts/check.py --live         # unit and identity invariants against the API
 ```
+
+`--live` proves the promises the docs make: market cap divided by shares lands on the closing price, turnover divided by volume lands on the average price, ROE computed from profit and equity matches the reported ratio, and FCF equals operating cash flow minus capex.

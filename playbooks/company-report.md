@@ -6,11 +6,14 @@
 
 ```bash
 python3 scripts/pack.py HPG --out /tmp/HPG.json --pretty
+python3 scripts/pack.py HPG --refresh --out /tmp/HPG.json   # right after a filing
 ```
 
 One call, one file, 20 to 40 seconds cold depending on the peer group size. It carries the company row, profile, valuation, one year of price with 52 week position and turnover, six years of annual financials, eight quarters, the 20 indicator ratios, the balance sheet and income summary, ownership, dividends, the two year event timeline, industry stats, the ICB level 4 peer table, and the macro series mapped to the industry. `derived` already contains the arithmetic: capex intensity, free cash flow stability, dilution, plan versus actual profit, interest coverage, and for banks the loan, deposit, NIM, CIR, NPL, and CAR path.
 
-Read the pack. Do not recompute what it already computed, and do not replace a pack number with a remembered one.
+Read the pack. `derived.signals` holds the verdict inputs as labelled rules: `fcf`, `capex`, `dividends`, `balance_sheet`, `dilution`, `promises`, `rate_sensitivity`, `fx_sensitivity`. Each label ships with the numbers behind it. Start from the label, then explain it, and say when the label is wrong for this company.
+
+Do not recompute what it already computed, and do not replace a pack number with a remembered one.
 
 ```bash
 fa price HPG --from -2y --vnd --change      # when the report needs a specific window
@@ -92,7 +95,7 @@ Data: `derived.summary.capex_intensity_avg_pct`, `capex_to_depreciation_last`, `
 
 Incremental test over three years: change in parent profit divided by change in capex plus change in fixed assets. Low incremental profit per dong invested means growth is not converting.
 
-Verdict: `Tài sản nhẹ` when capex intensity stays under about 5% of revenue, `Cần đầu tư tài sản lớn` when it is above 10% and capex exceeds depreciation, `Trung bình` in between. Say the number you used.
+Verdict: use `signals.capex.label`, which applies the same thresholds every time: `asset_light` under 5% of revenue, `moderate` to 10%, `asset_heavy` above. Translate to `Tài sản nhẹ`, `Trung bình`, `Cần đầu tư tài sản lớn` and quote the average intensity.
 
 Trap: `InProgressLongTermAsset` and `FixedAsset` swap between years during a project. A falling fixed asset line with a rising construction line is not a sale of assets.
 
@@ -100,9 +103,9 @@ Trap: `InProgressLongTermAsset` and `FixedAsset` swap between years during a pro
 
 Data: `derived.annual[*].fcf`, `fcf_margin_pct`, `summary.fcf_years_positive`, `fcf_years_total`, `fcf_coefficient_of_variation`, `fcf_sign_changes`, `cash_conversion_5y`.
 
-Rules of thumb to state, not to hide:
+`signals.fcf.label` already applies the rule. Use it, then show the series.
 
-- Positive in at least four of the last five years, and `fcf_coefficient_of_variation` under 1.0: `Dòng tiền tự do dương và ổn định`.
+- `stable_positive`: positive in at least four of the last five years and `fcf_coefficient_of_variation` under 1.0. Vietnamese verdict `Dòng tiền tự do dương và ổn định`.
 - Positive but volatile, or three of five: `Dương nhưng khó dự đoán`.
 - Negative in most years with capex above depreciation: `Âm do đầu tư`, and the question becomes whether the capacity under construction earns its cost of capital.
 
@@ -133,7 +136,7 @@ Data: `derived` for debt, interest and cash; `pack.macro.vn` for the SBV interba
 
 Classify the model first, then argue from the balance sheet.
 
-- **Borrower**, non bank: `net_debt > 0`, `interest_expense / EBIT` high. Rates up is `Bất lợi`. Size it: interest expense as a percent of parent profit, and the share of debt that is short term (`ShortTermInterestBearingDebt / interest_bearing_debt`).
+- **Borrower**, non bank: `signals.rate_sensitivity.label` is `borrower`. Rates up is `Bất lợi`. Size it with `one_point_cost_pct_of_profit`, the profit hit from a one point rise applied to all short term interest bearing debt, and `interest_expense_pct_of_profit`. State the method, since it assumes repricing within a year.
 - **Net cash**: `net_debt < 0` and treasury assets. Rates up is `Ủng hộ`, modestly.
 - **Bank**: deposits reprice faster than loans in a tightening cycle, so NIM compresses first. Check `nim_pct` and `ldr_pct` over three years, and `cir_pct`. Verdict is usually `Bất lợi ngắn hạn, trung tính trung hạn`, and the evidence is the NIM path.
 - **Real estate developer**: high leverage plus inventory funding. Rates up is `Bất lợi`, with the bond yield path as the leading indicator.
@@ -154,6 +157,6 @@ Verdict: `Xuất khẩu ròng: tỷ giá tăng là lợi thế` or `Nhập khẩ
 
 ## Closing the report
 
-End with a risk register of five items, each dated and each tied to a pack number, then the next three scheduled events from `pack.events` with their dates. Finally list `data gaps`: every question answered `Không đủ dữ liệu`, with the exact field or source that would close it.
+End with a risk register of five items, each dated and each tied to a pack number. Then the next three past events from `pack.events` that set expectations, and the estimated filing month for the next report. FireAnt returns no future dated corporate calendar, so do not claim a scheduled date you did not see. Finally list `data gaps`: every question answered `Không đủ dữ liệu`, with the exact field or source that would close it.
 
 The report is finished when a reader can check every number and can see which conclusions rest on inference.

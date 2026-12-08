@@ -7,6 +7,7 @@ The endpoint check reads the live Swagger and fails when a path in the docs no
 longer exists, so a doc cannot drift away from the API it describes.
 """
 
+import argparse
 import json
 import os
 import re
@@ -141,13 +142,101 @@ def check_coverage(text):
                 warnings.append("%s is not referenced from SKILL.md" % relative)
 
 
+def check_live():
+    """Assert the unit and identity invariants the docs promise, against real data."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import datetime as dt
+
+    import fa
+    import pack
+
+    try:
+        fa.token()
+    except Exception as exc:
+        fail("live: anonymous login failed: %s" % str(exc)[:120])
+        return
+    print("ok    live: anonymous login")
+
+    today = fa.now_local().date()
+    try:
+        quotes = fa.api_get("/symbols/VCB/historical-quotes",
+                            {"startDate": (today - dt.timedelta(days=20)).isoformat(),
+                             "endDate": today.isoformat(), "limit": 20}, max_age=0)
+    except Exception as exc:
+        fail("live: quote call failed: %s" % str(exc)[:120])
+        return
+    rows = [row for row in (quotes or []) if (row.get("totalVolume") or 0) > 0]
+    if not rows:
+        fail("live: no traded session in the last 20 days for VCB")
+        return
+    quote = rows[0]
+    unit = quote.get("unit") or 1
+    close_vnd = quote["priceClose"] * unit
+
+    try:
+        fundamental = fa.api_get("/symbols/VCB/fundamental", max_age=0)
+    except Exception as exc:
+        fail("live: fundamental call failed: %s" % str(exc)[:120])
+        return
+    implied = fundamental["marketCap"] / fundamental["sharesOutstanding"]
+    gap = abs(implied - close_vnd) / close_vnd
+    if gap > 0.10:
+        fail("live: marketCap/shares implies %,.0f VND but close is %,.0f VND (%.1f%% apart)" % (implied, close_vnd, gap * 100))
+    else:
+        print("ok    live: price unit, implied %.0f VND vs close %.0f VND" % (implied, close_vnd))
+
+    traded = quote.get("totalValue") / quote.get("totalVolume")
+    average = quote.get("priceAverage") * unit
+    if average and abs(traded - average) / average > 0.10:
+        fail("live: totalValue/totalVolume is %.0f but priceAverage is %.0f VND" % (traded, average))
+    else:
+        print("ok    live: turnover identity, %.0f vs %.0f VND" % (traded, average))
+
+    try:
+        annual = fa.api_get("/symbols/VCB/financial-data", {"type": "Y", "count": 2}, max_age=0)
+    except Exception as exc:
+        fail("live: financial-data call failed: %s" % str(exc)[:120])
+        return
+    years = pack.per_year(pack.year_series(annual), is_bank=True)
+    if not years:
+        fail("live: no annual rows for VCB")
+    else:
+        last = years[-1]
+        if last.get("roe_pct") is not None and last.get("roe_calc_pct") is not None:
+            delta = abs(last["roe_pct"] - last["roe_calc_pct"])
+            if delta > 0.2:
+                fail("live: ROE raw %.2f%% and computed %.2f%% disagree" % (last["roe_pct"], last["roe_calc_pct"]))
+            else:
+                print("ok    live: ROE identity, %.2f%% raw vs %.2f%% computed" % (last["roe_pct"], last["roe_calc_pct"]))
+        if last.get("fcf") is not None and last.get("cfo") is not None and last.get("capex") is not None:
+            identity = last["cfo"] - last["capex"]
+            tolerance = max(1e6, abs(last["cfo"]) * 0.02)
+            if abs(last["fcf"] - identity) > tolerance:
+                fail("live: FCF %.0f is not CFO minus capex %.0f" % (last["fcf"], identity))
+            else:
+                print("ok    live: FCF identity holds")
+
+    summary = pack.summarise(years)
+    labels = pack.signals(years, summary, "Bank")
+    for key in ("fcf", "capex", "dividends", "balance_sheet", "dilution", "promises",
+                "rate_sensitivity", "fx_sensitivity"):
+        if key not in labels or not labels[key].get("label"):
+            fail("live: signals missing %s" % key)
+    print("ok    live: signals complete")
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Validate the skill and, with --live, the live API invariants")
+    parser.add_argument("--live", action="store_true", help="also run network checks against the FireAnt API")
+    args = parser.parse_args()
     files = list(markdown_files())
     text = check_frontmatter()
     check_links(files)
     check_endpoints(files, load_swagger())
     check_cli()
     check_coverage(text)
+    if args.live:
+        check_live()
 
     for message in warnings:
         print("warn  " + message)
