@@ -35,6 +35,7 @@ Cite the endpoint and `fetched_at` when a number matters. `--select a,b,c` trims
 |---|---|
 | What happened in the market today | `playbooks/market-pulse.md` |
 | Tell me about one company | `playbooks/company-brief.md` |
+| Full company report on the eleven fixed questions | `playbooks/company-report.md` |
 | Find me ideas / screen the market | `playbooks/screen-for-ideas.md` |
 | Is this cheap, and is the market wrong | `playbooks/valuation-check.md` |
 | Which sectors are working | `playbooks/sector-rotation.md` |
@@ -45,6 +46,7 @@ Read the playbook before you call commands. Each one names the calls, the order,
 
 ## Required reading by task
 
+- A full company report: `references/report-template.md` and `references/industry-macro-map.md`
 - Any output with numbers: `references/output-contract.md`
 - Units, periods, adjusted prices, ICB levels: `references/data-semantics.md`
 - Field names for financials: `references/field-map.md`
@@ -86,6 +88,15 @@ fa events VCB --from -365d                           # filings, dividends, AGM
 fa news VCB --limit 10                               # community and news posts
 ```
 
+Full report pack, one call per company
+
+```bash
+python3 scripts/pack.py HPG --out /tmp/HPG.json   # ~20s, every series the report needs
+python3 scripts/pack.py VCB --out /tmp/VCB.json --full
+```
+
+Then read `derived` for the computed metrics before writing anything.
+
 Cross-section and macro
 
 ```bash
@@ -113,6 +124,9 @@ fa get /symbols/VCB/financial-data-by-period --query year=2025 --query quarter=0
 - `NetProfit` includes minorities. `ParentCompanyShareholderProfitAfterTax` is the number attributable to shareholders.
 - Sector statistics come back empty for some codes. An empty array is a data gap, not a zero.
 - `--from -30d` needs the glue in the CLI; write `--from=-30d` if your shell strips it.
+- Two ratio conventions. `financial-indicators` returns percent (ROE 17.48). `financial-data` returns fractions (ROE 0.1672). `pack.py` converts the fraction fields and also computes ROE and ROA from profit and average equity, so use `derived`.
+- `pack.py` sets `net_debt` to null for banks, because customer deposits are not borrowings. Do not compute bank leverage from that field.
+- No USD/VND series exists in the catalog. Answer FX questions from the company's own FX lines and state the rate assumption.
 
 ## Writing the answer
 

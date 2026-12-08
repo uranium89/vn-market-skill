@@ -52,6 +52,20 @@ Ask your agent a question and it loads the skill:
 
 The agent routes to a playbook, runs the calls, and writes an answer where every number has a date and a source.
 
+## The eleven-question company report
+
+`playbooks/company-report.md` turns one company into a report that answers eleven fixed questions: world macro fit, Vietnam macro fit, position against global and domestic peers, defensibility of a leading product, capital intensity, free cash flow quality, dividends, leadership conduct, and rate and FX sensitivity.
+
+One call collects the evidence:
+
+```bash
+python3 scripts/pack.py HPG --out /tmp/HPG.json
+```
+
+That is the company row, valuation, a year of price with 52 week position, six years of annuals, eight quarters, ratios, ownership, dividends, the event timeline, industry stats, the ICB level 4 peer table, and the macro series mapped to the industry. The `derived` block already computes capex intensity, FCF stability, dilution, plan-versus-actual profit, interest coverage, and for banks NIM, CIR, NPL and CAR, so the report argues instead of doing arithmetic.
+
+Two answers are deliberately limited. FireAnt has no global peer data and no product level market share, so those sections say `Không đủ dữ liệu` and name what would close the gap, rather than inventing a ranking.
+
 ## Commands
 
 ```bash
@@ -76,6 +90,7 @@ fa macro events --from -30d --scope vietnam --exposure high
 fa reports --from -30d --symbol VCB
 fa portfolio positions.csv               # value and weight a holdings file
 fa screen --exchange HSX --where 'P/E>0,P/E<20,ROE>15' --sort ROE --desc
+python3 scripts/pack.py HPG --out /tmp/HPG.json   # full report evidence pack
 fa get /any/documented/path --query k=v  # raw passthrough
 ```
 
@@ -85,13 +100,15 @@ Every command prints `source`, `endpoints`, `fetched_at`, `units`, `count`, `dat
 
 ```
 SKILL.md                  router: one rule, task routing, command list, traps
-playbooks/                market-pulse, company-brief, screen-for-ideas,
-                          valuation-check, sector-rotation, macro-brief,
-                          portfolio-review
+playbooks/                market-pulse, company-brief, company-report (11 questions),
+                          screen-for-ideas, valuation-check, sector-rotation,
+                          macro-brief, portfolio-review
 principles/               evidence-or-silence, point-in-time, unit-discipline,
                           like-for-like, claim-labels, downside-first
-references/               fireant-api, data-semantics, field-map, output-contract
+references/               fireant-api, data-semantics, field-map, output-contract,
+                          report-template, industry-macro-map
 scripts/fa.py             the CLI, stdlib only
+scripts/pack.py           one company, every series a report needs, with derived metrics
 scripts/check.py          validates frontmatter, links, and every endpoint claim
 ```
 
